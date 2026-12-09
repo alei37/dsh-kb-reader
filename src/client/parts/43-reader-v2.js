@@ -551,6 +551,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const keyRef = kbrUseRef(null);
   const scaleRef = kbrUseRef(1);
   const firstGeometry = kbrUseRef(true);
+  const lastPointerRef = kbrUseRef(null);
   const pendingScrollPageRef = kbrUseRef(0);
   const stageBox = useElementBox(stageRef, detail && docState.status === 'ready' ? 1 : 0);
 
@@ -1033,19 +1034,26 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   // 直接按住左键拖画布。
   kbrUseEffect(() => {
     if (docState.status !== 'ready' || typeof window === 'undefined') return undefined;
-    const isTyping = () => {
-      const el = document.activeElement;
+    const onMove = (event) => { lastPointerRef.current = { x: event.clientX, y: event.clientY }; };
+    document.addEventListener('pointermove', onMove, { passive: true });
+    const isTyping = (el) => {
       const tag = String(el?.tagName || '').toLowerCase();
-      return tag === 'input' || tag === 'textarea' || Boolean(el?.isContentEditable);
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || Boolean(el?.isContentEditable);
     };
     const down = (event) => {
       if (event.key !== ' ' && event.code !== 'Space') return;
-      if (isTyping()) return;
       const root = rootRef.current;
+      if (!root) return;
       const active = document.activeElement;
-      const owns = active === document.body || active === document.documentElement || (root && root.contains(active));
-      if (!owns) return;
-      if (!stageHoverRef.current && active !== document.body) return;
+      if (isTyping(active)) return;
+      // 焦点在阅读器里的按钮/链接上时，Space 是「按下这个键」，别抢。
+      const activeInRoot = root.contains(active);
+      if (activeInRoot && /^(button|a|summary)$/.test(String(active?.tagName || '').toLowerCase())) return;
+      const activeIsBody = active === document.body || active === document.documentElement;
+      const pointer = lastPointerRef.current;
+      const pointerInRoot = Boolean(pointer && root.contains(document.elementFromPoint(pointer.x, pointer.y)));
+      // 刚打开阅读器时焦点常常还停在清单行上；只要鼠标在 PDF 上，Space 就应该进平移。
+      if (!activeIsBody && !activeInRoot && !pointerInRoot && !stageHoverRef.current) return;
       event.preventDefault();
       spaceRef.current = true;
       setSpaceHeld(true);
@@ -1065,6 +1073,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => {
+      document.removeEventListener('pointermove', onMove);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);

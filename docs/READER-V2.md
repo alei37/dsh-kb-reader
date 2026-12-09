@@ -321,7 +321,13 @@ client.js（HMR entry，单 factory）
   - 首开连续模式：`kbr-pdf-stage scroll`，9 页 shell / 3 个 canvas 预载，
     工具条 1 行 37px，`dsh-kb-reader:reader:global` 写入 `scrollMode:true`；
   - 连续滚动 50% → 页码 1→5；Ctrl+滚轮 72%→75% 锚点漂移 0.0004；
-  - `Space` 拖拽平移 140×220px，scrollLeft/Top 同步 140/220，松手退出；
+  - 真实输入（CDP Input，不是合成事件）：先在 PDF 里点一下，activeElement 从聊天输入框
+    变成 PDF 页，按住 Space 出 `pan-ready`，拖 -120/-180px 后 scrollTop +180、
+    scrollLeft +101（横向已到上限被夹住），`panning` 生效、拖拽过程中选区长度 0，
+    松手后 `pan-ready/panning` 清除。焦点还在聊天输入框时 Space 不进平移——
+    这是故意留给输入的；
+  - `Ctrl/Cmd + 滚轮` 用真实输入复测：72% → 100%，同时 `devicePixelRatio` 保持 1，
+    证明浏览器整页缩放被 `preventDefault` 挡住；
   - 划词：浮条 328×65、2 行、5 色、4 动作，点红色后 badge 4→5；
   - `···` 菜单 10 项、188×327 落在 340px 侧栏内；Escape/再点关闭；
   - 340px 容器工具条 `clientWidth=scrollWidth=340`；
