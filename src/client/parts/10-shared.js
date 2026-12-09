@@ -164,6 +164,47 @@ const MESSAGES = {
     ntEmptyHint: '在阅读页里选中一段话：点颜色就留下高亮，点「记笔记」再补一句自己的话。页码和原文都会自动带上。',
     ntJumpHint: '点页码回到原文那一页',
     save: '保存', edit: '编辑', delete: '删除',
+    // --- 从 Zotero 迁移 ---
+    zoteroImport: '从 Zotero 导入',
+    zoteroTitle: '从本地 Zotero 迁移',
+    zoteroStep1: '扫描与预览',
+    zoteroStep2: '迁移选项',
+    zoteroStep3: '开始迁移',
+    zoteroPath: 'Zotero 数据目录',
+    zoteroPathHint: '默认自动探测 ~/Zotero，也可手动填写后重新扫描',
+    zoteroScan: '重新扫描',
+    zoteroScanning: '正在扫描…',
+    zoteroNotFound: '没找到 zotero.sqlite；请填写正确的 Zotero 数据目录',
+    zoteroStatsPapers: '文献',
+    zoteroStatsPdf: '含 PDF',
+    zoteroStatsCollections: '集合',
+    zoteroStatsAnnotations: '高亮',
+    zoteroStatsNotes: '笔记',
+    zoteroCollectionsTitle: '选择要迁移的集合（不选则全库）',
+    zoteroSelectAll: '全选',
+    zoteroClearAll: '清空',
+    zoteroPdfMode: 'PDF 处理方式',
+    zoteroPdfCopy: '复制到文献库',
+    zoteroPdfSymlink: '创建软链接（省空间）',
+    zoteroImportCollections: '导入集合树',
+    zoteroImportAnnotations: '导入高亮批注',
+    zoteroExtractText: '同时生成全文文本（需要 pdftotext）',
+    zoteroStart: '开始迁移',
+    zoteroBack: '上一步',
+    zoteroNext: '下一步',
+    zoteroCancel: '取消',
+    zoteroProgress: '正在迁移…',
+    zoteroDone: '迁移完成',
+    zoteroImported: '已导入',
+    zoteroSkipped: '已跳过',
+    zoteroFailed: '失败',
+    zoteroFinishedHint: '文献清单、集合树与标签已刷新',
+    zoteroClose: '完成',
+    zoteroRunning: '已有迁移任务正在运行，请等它结束',
+    zoteroError: '迁移失败',
+    zoteroNotSupported: '当前 Host 不支持 Zotero 迁移，请重启 DSH 后再试',
+    zoteroTotalSuffix: ' 篇',
+    zoteroNoCollections: '这个库没有集合，将按全库迁移',
     colYear: '年份', colFirstAuthor: '第一作者', colTitle: '标题', colJournal: '期刊', colType: '类型',
     colTopic: '主题', colRegion: '地区', colMethod: '方法', colDataType: '数据',
     colReliability: '可靠性', colInterpretation: '口径', colDepth: '深度', colSummary: '结论', colRelated: '关联', colRead: '已读',
@@ -274,6 +315,47 @@ const MESSAGES = {
     ntEmptyHint: 'Select a passage in the reader: pick a colour to highlight it, or hit “Note” to add your own words. Page and quote are captured for you.',
     ntJumpHint: 'Click the page number to jump back',
     save: 'Save', edit: 'Edit', delete: 'Delete',
+    // --- Zotero migration ---
+    zoteroImport: 'Import from Zotero',
+    zoteroTitle: 'Migrate from local Zotero',
+    zoteroStep1: 'Scan & preview',
+    zoteroStep2: 'Options',
+    zoteroStep3: 'Importing',
+    zoteroPath: 'Zotero data directory',
+    zoteroPathHint: 'Auto-detects ~/Zotero by default; edit the path and rescan if needed',
+    zoteroScan: 'Rescan',
+    zoteroScanning: 'Scanning…',
+    zoteroNotFound: 'zotero.sqlite not found; enter the correct Zotero data directory',
+    zoteroStatsPapers: 'Papers',
+    zoteroStatsPdf: 'With PDF',
+    zoteroStatsCollections: 'Collections',
+    zoteroStatsAnnotations: 'Highlights',
+    zoteroStatsNotes: 'Notes',
+    zoteroCollectionsTitle: 'Pick collections to migrate (none = whole library)',
+    zoteroSelectAll: 'All',
+    zoteroClearAll: 'None',
+    zoteroPdfMode: 'PDF handling',
+    zoteroPdfCopy: 'Copy into the library',
+    zoteroPdfSymlink: 'Create symlinks (saves space)',
+    zoteroImportCollections: 'Import collections',
+    zoteroImportAnnotations: 'Import highlights',
+    zoteroExtractText: 'Also extract full text (needs pdftotext)',
+    zoteroStart: 'Start import',
+    zoteroBack: 'Back',
+    zoteroNext: 'Next',
+    zoteroCancel: 'Cancel',
+    zoteroProgress: 'Importing…',
+    zoteroDone: 'Import complete',
+    zoteroImported: 'Imported',
+    zoteroSkipped: 'Skipped',
+    zoteroFailed: 'Failed',
+    zoteroFinishedHint: 'The paper list, collection tree and tags have been refreshed',
+    zoteroClose: 'Done',
+    zoteroRunning: 'Another import is already running; wait for it to finish',
+    zoteroError: 'Import failed',
+    zoteroNotSupported: 'This Host does not support Zotero migration; restart DSH and retry',
+    zoteroTotalSuffix: ' papers',
+    zoteroNoCollections: 'This library has no collections; the whole library will be migrated',
     colYear: 'Year', colFirstAuthor: 'First author', colTitle: 'Title', colJournal: 'Journal', colType: 'Type',
     colTopic: 'Topic', colRegion: 'Region', colMethod: 'Method', colDataType: 'Data',
     colReliability: 'Reliability', colInterpretation: 'Stance', colDepth: 'Depth', colSummary: 'Claim', colRelated: 'Links', colRead: 'Read',
@@ -1857,6 +1939,96 @@ const CSS_CHUNKS = [`
 .kbr-bm-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kbr-bm-empty { padding: 20px 12px; color: var(--kbr-fg3); font-size: 12px; text-align: center; line-height: 1.6; }
 .kbr-bm-recent { font-size: 12px; color: var(--kbr-fg3); }
+
+/* ==========================================================================
+ * 从本地 Zotero 迁移：3 步向导
+ * ======================================================================== */
+.kbr-wiz-card {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(86vh, 780px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--kbr-line);
+  border-radius: 14px;
+  background: var(--kbr-surface);
+  box-shadow: 0 20px 60px rgba(15, 23, 42, .24);
+}
+.kbr-wiz-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 10px;
+  border-bottom: 1px solid var(--kbr-line-soft);
+}
+.kbr-wiz-title { font-size: 14px; font-weight: 600; color: var(--kbr-fg); }
+.kbr-wiz-sub { margin-top: 2px; font-size: 11.5px; color: var(--kbr-fg3); }
+.kbr-wiz-steps { display: flex; gap: 18px; padding: 11px 18px 0; }
+.kbr-wiz-step { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--kbr-fg3); }
+.kbr-wiz-step span {
+  width: 18px; height: 18px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--kbr-line); background: var(--kbr-sunken);
+  font-size: 10px;
+}
+.kbr-wiz-step em { font-style: normal; }
+.kbr-wiz-step.on { color: var(--kbr-fg); }
+.kbr-wiz-step.on span { border-color: var(--kbr-accent); background: var(--kbr-accent); color: #fff; }
+.kbr-wiz-step.done { color: var(--kbr-fg2); }
+.kbr-wiz-body { min-height: 190px; padding: 14px 18px; overflow: auto; }
+.kbr-wiz-sec { display: flex; flex-direction: column; gap: 8px; }
+.kbr-wiz-label { font-size: 11.5px; font-weight: 600; color: var(--kbr-fg2); }
+.kbr-wiz-hint { font-size: 11px; line-height: 1.55; color: var(--kbr-fg3); }
+.kbr-wiz-pathrow { display: flex; gap: 8px; }
+.kbr-wiz-path { flex: 1; height: 30px; font-size: 12px; }
+.kbr-wiz-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.kbr-wiz-stat {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; border: 1px solid var(--kbr-line-soft);
+  border-radius: 8px; background: var(--kbr-raised);
+}
+.kbr-wiz-stat b { font-size: 15px; color: var(--kbr-fg); }
+.kbr-wiz-stat span { font-size: 10.5px; color: var(--kbr-fg3); }
+.kbr-wiz-collhead { display: flex; gap: 14px; }
+.kbr-wiz-link {
+  border: 0; padding: 0; background: none; cursor: pointer;
+  color: var(--kbr-accent); font-size: 11px;
+}
+.kbr-wiz-colls {
+  max-height: 190px; overflow: auto;
+  padding: 6px 8px; border: 1px solid var(--kbr-line-soft); border-radius: 8px;
+}
+.kbr-wiz-coll {
+  display: flex; align-items: center; gap: 7px;
+  padding: 4px 6px; border-radius: 6px; cursor: pointer;
+  font-size: 12px; color: var(--kbr-fg2);
+}
+.kbr-wiz-coll:hover { background: var(--kbr-hover); }
+.kbr-wiz-coll input { margin: 0; accent-color: var(--kbr-accent); }
+.kbr-wiz-coll-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbr-wiz-coll-n { font-size: 10.5px; color: var(--kbr-fg3); }
+.kbr-wiz-option {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 0; cursor: pointer; font-size: 12px; color: var(--kbr-fg2);
+}
+.kbr-wiz-option input { accent-color: var(--kbr-accent); }
+.kbr-wiz-option em { font-style: normal; font-size: 10.5px; color: var(--kbr-fg3); }
+.kbr-wiz-progress { display: flex; flex-direction: column; gap: 6px; }
+.kbr-wiz-bar { height: 8px; overflow: hidden; border-radius: 99px; background: var(--kbr-sunken); }
+.kbr-wiz-bar span { display: block; height: 100%; background: var(--kbr-accent); transition: width .25s ease; }
+.kbr-wiz-progressline { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--kbr-fg2); }
+.kbr-wiz-counts { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11.5px; color: var(--kbr-fg2); }
+.kbr-wiz-done { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--kbr-fg); }
+.kbr-wiz-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--kbr-line-soft); }
+.kbr-emptywrap { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 12px; }
+.kbr-lib-top > .kbr-btn { margin-left: auto; flex-shrink: 0; }
+@media (max-width: 520px) {
+  .kbr-wiz-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kbr-wiz-card { width: calc(100vw - 16px); }
+  .kbr-wiz-step em { display: none; }
+}
+
 `];
 
 const kbrUseState = React.useState;

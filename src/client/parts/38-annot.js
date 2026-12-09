@@ -31,6 +31,10 @@ function HighlightLayer({ items, k, onPick, activeId }) {
   if (!Array.isArray(items) || items.length === 0) return null;
   return h('div', { className: 'kbr-hls' },
     items.map((item) => (item.bbox
+      && Number.isFinite(Number(item.bbox.xMin))
+      && Number.isFinite(Number(item.bbox.xMax))
+      && Number.isFinite(Number(item.bbox.yMin))
+      && Number.isFinite(Number(item.bbox.yMax))
       ? h('span', {
         key: item.id,
         className: 'kbr-hl' + (onPick ? ' clickable' : '') + (activeId === item.id ? ' on' : ''),

@@ -47,6 +47,7 @@ vm.runInContext(bookmarkSource, context, { filename: '44-reader-bookmarks.js' })
 const search = context._searchPdfItemsForTest;
 const merge = context._mergePdfRectsForTest;
 const toCss = context._pdfRectToCssForTest;
+const bboxRects = context._bboxRectsForTest;
 const pageRotation = context._totalPageRotationForTest;
 const searchPaper = context._searchPdfPaperForTest;
 const safeUrl = context._safePdfExternalUrlForTest;
@@ -241,5 +242,23 @@ const ac = new AbortController();
 ac.abort();
 const aborted = await searchPaper(fakeDoc, new Map(), 'shear wave', 100, null, ac.signal);
 assert.equal(aborted.total, 0, 'aborted search should stop before scanning');
+
+// Zotero 高亮：rects 是数字数组、PDF 左下角原点；旧数据仍是左上角对象。
+{
+  const side = 300;
+  const viewport = {
+    viewBox: [0, 0, side, side],
+    convertToViewportPoint: (x, y) => [x, side - y],
+  };
+  const topLeft = toCss(viewport, side, { xMin: 10, yMin: 20, xMax: 30, yMax: 40 });
+  assert.equal(topLeft.top, 20, 'legacy top-left bbox keeps its old flip');
+  const native = toCss(viewport, side, {
+    xMin: 10, yMin: 20, xMax: 30, yMax: 40, origin: 'pdf-bottom-left',
+  });
+  assert.equal(native.top, 260, 'zotero bottom-left bbox must not be flipped twice');
+  const rects = bboxRects({ rects: [[1, 2, 3, 4]], rectsOrigin: 'pdf-bottom-left' });
+  assert.deepEqual(JSON.parse(JSON.stringify(rects)), [{ xMin: 1, yMin: 2, xMax: 3, yMax: 4, origin: 'pdf-bottom-left' }]);
+  assert.equal(bboxRects({ rects: [] }).length, 0);
+}
 
 console.log('reader v2 pure-function tests passed');

@@ -1,6 +1,6 @@
 {
   "name": "dsh-lectero",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "MIT",
   "description": "在 DSH 原生右侧栏里管理与精读本地文献库（PDF/文本/图页），支持 AI 带读、划词翻译、批注高亮与综述证据矩阵。",
   "type": "module",
@@ -30,7 +30,7 @@
   "scripts": {
     "build": "node scripts/build-client.mjs",
     "verify": "node scripts/verify-client.mjs",
-    "test": "node scripts/test-reader-v2.mjs && node scripts/test-host.mjs && node scripts/test-ai-parse.mjs && node scripts/test-ai.mjs && node scripts/test-find.mjs && node scripts/test-thumbs.mjs",
+    "test": "node scripts/test-reader-v2.mjs && node scripts/test-host.mjs && node scripts/test-ai-parse.mjs && node scripts/test-ai.mjs && node scripts/test-find.mjs && node scripts/test-thumbs.mjs && node scripts/test-zotero.mjs",
     "preview": "node scripts/preview.mjs",
     "check": "node scripts/build-client.mjs && node scripts/verify-client.mjs && node scripts/render-smoke.mjs && npm test",
     "prepack": "node scripts/build-client.mjs"

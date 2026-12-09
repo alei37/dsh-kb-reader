@@ -105,6 +105,10 @@ function createKbrFace(ctx, t) {
     }),
     deleteCollection: (id) => requestJson(API_BASE + '/collections?id=' + encodeURIComponent(id), { method: 'DELETE' }),
     assignCollections: (paperId, collectionIds) => post(API_BASE + '/collections/assign', { paperId, collectionIds }),
+    // --- 从本地 Zotero 迁移（只读扫描 Zotero，写的是 Lectero 自己的笔记/state） ---
+    scanZotero: (payload) => post(API_BASE + '/import/zotero/scan', payload || {}),
+    startZoteroImport: (payload) => post(API_BASE + '/import/zotero/start', payload || {}),
+    zoteroStatus: (jobId) => getJson(API_BASE + '/import/zotero/status?jobId=' + encodeURIComponent(jobId)),
     listNotes: (params) => {
       const query = new URLSearchParams();
       if (params && params.paperId) query.set('paperId', params.paperId);

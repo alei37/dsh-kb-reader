@@ -18,7 +18,7 @@
  *   parts/44-reader-bookmarks.js
  *   parts/90-app.js
  *
- * Built at 2026-12-09T13:04:24.768Z
+ * Built at 2026-12-09T14:33:26.976Z
  */
 
 window.__ModuleLoader__.load({
@@ -195,6 +195,47 @@ const MESSAGES = {
     ntEmptyHint: '在阅读页里选中一段话：点颜色就留下高亮，点「记笔记」再补一句自己的话。页码和原文都会自动带上。',
     ntJumpHint: '点页码回到原文那一页',
     save: '保存', edit: '编辑', delete: '删除',
+    // --- 从 Zotero 迁移 ---
+    zoteroImport: '从 Zotero 导入',
+    zoteroTitle: '从本地 Zotero 迁移',
+    zoteroStep1: '扫描与预览',
+    zoteroStep2: '迁移选项',
+    zoteroStep3: '开始迁移',
+    zoteroPath: 'Zotero 数据目录',
+    zoteroPathHint: '默认自动探测 ~/Zotero，也可手动填写后重新扫描',
+    zoteroScan: '重新扫描',
+    zoteroScanning: '正在扫描…',
+    zoteroNotFound: '没找到 zotero.sqlite；请填写正确的 Zotero 数据目录',
+    zoteroStatsPapers: '文献',
+    zoteroStatsPdf: '含 PDF',
+    zoteroStatsCollections: '集合',
+    zoteroStatsAnnotations: '高亮',
+    zoteroStatsNotes: '笔记',
+    zoteroCollectionsTitle: '选择要迁移的集合（不选则全库）',
+    zoteroSelectAll: '全选',
+    zoteroClearAll: '清空',
+    zoteroPdfMode: 'PDF 处理方式',
+    zoteroPdfCopy: '复制到文献库',
+    zoteroPdfSymlink: '创建软链接（省空间）',
+    zoteroImportCollections: '导入集合树',
+    zoteroImportAnnotations: '导入高亮批注',
+    zoteroExtractText: '同时生成全文文本（需要 pdftotext）',
+    zoteroStart: '开始迁移',
+    zoteroBack: '上一步',
+    zoteroNext: '下一步',
+    zoteroCancel: '取消',
+    zoteroProgress: '正在迁移…',
+    zoteroDone: '迁移完成',
+    zoteroImported: '已导入',
+    zoteroSkipped: '已跳过',
+    zoteroFailed: '失败',
+    zoteroFinishedHint: '文献清单、集合树与标签已刷新',
+    zoteroClose: '完成',
+    zoteroRunning: '已有迁移任务正在运行，请等它结束',
+    zoteroError: '迁移失败',
+    zoteroNotSupported: '当前 Host 不支持 Zotero 迁移，请重启 DSH 后再试',
+    zoteroTotalSuffix: ' 篇',
+    zoteroNoCollections: '这个库没有集合，将按全库迁移',
     colYear: '年份', colFirstAuthor: '第一作者', colTitle: '标题', colJournal: '期刊', colType: '类型',
     colTopic: '主题', colRegion: '地区', colMethod: '方法', colDataType: '数据',
     colReliability: '可靠性', colInterpretation: '口径', colDepth: '深度', colSummary: '结论', colRelated: '关联', colRead: '已读',
@@ -305,6 +346,47 @@ const MESSAGES = {
     ntEmptyHint: 'Select a passage in the reader: pick a colour to highlight it, or hit “Note” to add your own words. Page and quote are captured for you.',
     ntJumpHint: 'Click the page number to jump back',
     save: 'Save', edit: 'Edit', delete: 'Delete',
+    // --- Zotero migration ---
+    zoteroImport: 'Import from Zotero',
+    zoteroTitle: 'Migrate from local Zotero',
+    zoteroStep1: 'Scan & preview',
+    zoteroStep2: 'Options',
+    zoteroStep3: 'Importing',
+    zoteroPath: 'Zotero data directory',
+    zoteroPathHint: 'Auto-detects ~/Zotero by default; edit the path and rescan if needed',
+    zoteroScan: 'Rescan',
+    zoteroScanning: 'Scanning…',
+    zoteroNotFound: 'zotero.sqlite not found; enter the correct Zotero data directory',
+    zoteroStatsPapers: 'Papers',
+    zoteroStatsPdf: 'With PDF',
+    zoteroStatsCollections: 'Collections',
+    zoteroStatsAnnotations: 'Highlights',
+    zoteroStatsNotes: 'Notes',
+    zoteroCollectionsTitle: 'Pick collections to migrate (none = whole library)',
+    zoteroSelectAll: 'All',
+    zoteroClearAll: 'None',
+    zoteroPdfMode: 'PDF handling',
+    zoteroPdfCopy: 'Copy into the library',
+    zoteroPdfSymlink: 'Create symlinks (saves space)',
+    zoteroImportCollections: 'Import collections',
+    zoteroImportAnnotations: 'Import highlights',
+    zoteroExtractText: 'Also extract full text (needs pdftotext)',
+    zoteroStart: 'Start import',
+    zoteroBack: 'Back',
+    zoteroNext: 'Next',
+    zoteroCancel: 'Cancel',
+    zoteroProgress: 'Importing…',
+    zoteroDone: 'Import complete',
+    zoteroImported: 'Imported',
+    zoteroSkipped: 'Skipped',
+    zoteroFailed: 'Failed',
+    zoteroFinishedHint: 'The paper list, collection tree and tags have been refreshed',
+    zoteroClose: 'Done',
+    zoteroRunning: 'Another import is already running; wait for it to finish',
+    zoteroError: 'Import failed',
+    zoteroNotSupported: 'This Host does not support Zotero migration; restart DSH and retry',
+    zoteroTotalSuffix: ' papers',
+    zoteroNoCollections: 'This library has no collections; the whole library will be migrated',
     colYear: 'Year', colFirstAuthor: 'First author', colTitle: 'Title', colJournal: 'Journal', colType: 'Type',
     colTopic: 'Topic', colRegion: 'Region', colMethod: 'Method', colDataType: 'Data',
     colReliability: 'Reliability', colInterpretation: 'Stance', colDepth: 'Depth', colSummary: 'Claim', colRelated: 'Links', colRead: 'Read',
@@ -1888,6 +1970,96 @@ const CSS_CHUNKS = [`
 .kbr-bm-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kbr-bm-empty { padding: 20px 12px; color: var(--kbr-fg3); font-size: 12px; text-align: center; line-height: 1.6; }
 .kbr-bm-recent { font-size: 12px; color: var(--kbr-fg3); }
+
+/* ==========================================================================
+ * 从本地 Zotero 迁移：3 步向导
+ * ======================================================================== */
+.kbr-wiz-card {
+  width: min(760px, calc(100vw - 32px));
+  max-height: min(86vh, 780px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--kbr-line);
+  border-radius: 14px;
+  background: var(--kbr-surface);
+  box-shadow: 0 20px 60px rgba(15, 23, 42, .24);
+}
+.kbr-wiz-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 10px;
+  border-bottom: 1px solid var(--kbr-line-soft);
+}
+.kbr-wiz-title { font-size: 14px; font-weight: 600; color: var(--kbr-fg); }
+.kbr-wiz-sub { margin-top: 2px; font-size: 11.5px; color: var(--kbr-fg3); }
+.kbr-wiz-steps { display: flex; gap: 18px; padding: 11px 18px 0; }
+.kbr-wiz-step { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--kbr-fg3); }
+.kbr-wiz-step span {
+  width: 18px; height: 18px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--kbr-line); background: var(--kbr-sunken);
+  font-size: 10px;
+}
+.kbr-wiz-step em { font-style: normal; }
+.kbr-wiz-step.on { color: var(--kbr-fg); }
+.kbr-wiz-step.on span { border-color: var(--kbr-accent); background: var(--kbr-accent); color: #fff; }
+.kbr-wiz-step.done { color: var(--kbr-fg2); }
+.kbr-wiz-body { min-height: 190px; padding: 14px 18px; overflow: auto; }
+.kbr-wiz-sec { display: flex; flex-direction: column; gap: 8px; }
+.kbr-wiz-label { font-size: 11.5px; font-weight: 600; color: var(--kbr-fg2); }
+.kbr-wiz-hint { font-size: 11px; line-height: 1.55; color: var(--kbr-fg3); }
+.kbr-wiz-pathrow { display: flex; gap: 8px; }
+.kbr-wiz-path { flex: 1; height: 30px; font-size: 12px; }
+.kbr-wiz-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.kbr-wiz-stat {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px; border: 1px solid var(--kbr-line-soft);
+  border-radius: 8px; background: var(--kbr-raised);
+}
+.kbr-wiz-stat b { font-size: 15px; color: var(--kbr-fg); }
+.kbr-wiz-stat span { font-size: 10.5px; color: var(--kbr-fg3); }
+.kbr-wiz-collhead { display: flex; gap: 14px; }
+.kbr-wiz-link {
+  border: 0; padding: 0; background: none; cursor: pointer;
+  color: var(--kbr-accent); font-size: 11px;
+}
+.kbr-wiz-colls {
+  max-height: 190px; overflow: auto;
+  padding: 6px 8px; border: 1px solid var(--kbr-line-soft); border-radius: 8px;
+}
+.kbr-wiz-coll {
+  display: flex; align-items: center; gap: 7px;
+  padding: 4px 6px; border-radius: 6px; cursor: pointer;
+  font-size: 12px; color: var(--kbr-fg2);
+}
+.kbr-wiz-coll:hover { background: var(--kbr-hover); }
+.kbr-wiz-coll input { margin: 0; accent-color: var(--kbr-accent); }
+.kbr-wiz-coll-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbr-wiz-coll-n { font-size: 10.5px; color: var(--kbr-fg3); }
+.kbr-wiz-option {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 0; cursor: pointer; font-size: 12px; color: var(--kbr-fg2);
+}
+.kbr-wiz-option input { accent-color: var(--kbr-accent); }
+.kbr-wiz-option em { font-style: normal; font-size: 10.5px; color: var(--kbr-fg3); }
+.kbr-wiz-progress { display: flex; flex-direction: column; gap: 6px; }
+.kbr-wiz-bar { height: 8px; overflow: hidden; border-radius: 99px; background: var(--kbr-sunken); }
+.kbr-wiz-bar span { display: block; height: 100%; background: var(--kbr-accent); transition: width .25s ease; }
+.kbr-wiz-progressline { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--kbr-fg2); }
+.kbr-wiz-counts { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11.5px; color: var(--kbr-fg2); }
+.kbr-wiz-done { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--kbr-fg); }
+.kbr-wiz-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; border-top: 1px solid var(--kbr-line-soft); }
+.kbr-emptywrap { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 12px; }
+.kbr-lib-top > .kbr-btn { margin-left: auto; flex-shrink: 0; }
+@media (max-width: 520px) {
+  .kbr-wiz-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kbr-wiz-card { width: calc(100vw - 16px); }
+  .kbr-wiz-step em { display: none; }
+}
+
 `];
 
 const kbrUseState = React.useState;
@@ -2909,6 +3081,340 @@ const LIB_SMART_VIEWS = [
   { key: 'uncategorized', labelKey: 'navUncategorized', icon: 'tag' },
 ];
 
+
+/**
+ * 从 Zotero 迁移的 3 步向导。
+ * 只做 UI 编排：扫描/启动/轮询都走后端 /import/zotero/*，迁移本身在 Host 侧执行，
+ * 关掉弹窗也不会中断已经开始的任务（向导只负责展示）。
+ */
+function ZoteroImportWizard(props) {
+  const {
+    t, scanZotero, startZoteroImport, zoteroStatus, onClose, onImported,
+  } = props;
+  const supported = typeof scanZotero === 'function'
+    && typeof startZoteroImport === 'function'
+    && typeof zoteroStatus === 'function';
+  const [step, setStep] = kbrUseState(1);
+  const [pathValue, setPathValue] = kbrUseState('');
+  const [scan, setScan] = kbrUseState(null);
+  const [scanning, setScanning] = kbrUseState(false);
+  const [scanError, setScanError] = kbrUseState('');
+  const [selected, setSelected] = kbrUseState(() => new Set());
+  const [options, setOptions] = kbrUseState({
+    pdfMode: 'copy', importCollections: true, importAnnotations: true, extractText: false,
+  });
+  const [job, setJob] = kbrUseState(null);
+  const [starting, setStarting] = kbrUseState(false);
+  const [jobError, setJobError] = kbrUseState('');
+  const timer = kbrUseRef(null);
+  const alive = kbrUseRef(true);
+  const notified = kbrUseRef(false);
+
+  kbrUseEffect(() => () => {
+    alive.current = false;
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+
+  const doScan = kbrUseCallback(async (input) => {
+    if (!supported) return;
+    setScanning(true);
+    setScanError('');
+    try {
+      const data = await scanZotero({ zoteroDir: input || undefined });
+      if (!alive.current) return;
+      setScan(data);
+      if (data?.zoteroDir) setPathValue((prev) => prev || data.zoteroDir);
+      setSelected(new Set());
+    } catch (error) {
+      if (!alive.current) return;
+      setScan(null);
+      setScanError(error?.message || t('loadError'));
+    } finally {
+      if (alive.current) setScanning(false);
+    }
+  }, [scanZotero, supported, t]);
+
+  kbrUseEffect(() => {
+    if (!supported) {
+      setScanError(t('zoteroNotSupported'));
+      return undefined;
+    }
+    void doScan('');
+    return undefined;
+  }, [doScan, supported, t]);
+
+  const poll = kbrUseCallback(async (jobId) => {
+    if (!alive.current) return;
+    try {
+      const data = await zoteroStatus(jobId);
+      if (!alive.current) return;
+      setJob(data);
+      if (data?.status === 'running') {
+        timer.current = setTimeout(() => { void poll(jobId); }, 600);
+        return;
+      }
+      if (data?.status === 'done') {
+        if (!notified.current) {
+          notified.current = true;
+          if (typeof onImported === 'function') onImported(data.summary || {});
+        }
+      } else if (data?.status === 'error') {
+        setJobError(data.error || t('zoteroError'));
+      }
+    } catch (error) {
+      if (!alive.current) return;
+      setJobError(error?.message || t('zoteroError'));
+    }
+  }, [zoteroStatus, onImported, t]);
+
+  const start = async () => {
+    if (starting || !supported) return;
+    setStarting(true);
+    setJobError('');
+    try {
+      const data = await startZoteroImport({
+        zoteroDir: scan?.zoteroDir || pathValue || undefined,
+        options: {
+          ...options,
+          collectionKeys: Array.from(selected),
+        },
+      });
+      if (!alive.current) return;
+      setJob({
+        jobId: data?.jobId,
+        status: 'running',
+        total: Number(scan?.stats?.papers) || 0,
+        processed: 0,
+        imported: 0,
+        skipped: 0,
+        failed: 0,
+        errors: [],
+      });
+      setStep(3);
+      void poll(data?.jobId);
+    } catch (error) {
+      setJobError(error?.code === 'import_running' ? t('zoteroRunning') : (error?.message || t('zoteroError')));
+    } finally {
+      if (alive.current) setStarting(false);
+    }
+  };
+
+  const close = () => {
+    // 正常迁移中不让关（避免误以为任务被取消）；轮询报错时允许退出。
+    if (job?.status === 'running' && !jobError) return;
+    if (typeof onClose === 'function') onClose();
+  };
+
+  const toggleCollection = (key) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const collectionDepth = (entry) => {
+    const all = scan?.collections || [];
+    const byKey = new Map(all.map((item) => [item.key, item]));
+    let depth = 0;
+    let cursor = entry;
+    const seen = new Set();
+    while (cursor?.parentKey && !seen.has(cursor.parentKey)) {
+      seen.add(cursor.parentKey);
+      cursor = byKey.get(cursor.parentKey);
+      if (!cursor) break;
+      depth += 1;
+    }
+    return depth;
+  };
+
+  const stats = scan?.stats || {};
+  const collections = Array.isArray(scan?.collections) ? scan.collections : [];
+  const statRows = [
+    ['papers', 'zoteroStatsPapers'], ['withPdf', 'zoteroStatsPdf'],
+    ['collections', 'zoteroStatsCollections'], ['annotations', 'zoteroStatsAnnotations'],
+    ['notes', 'zoteroStatsNotes'],
+  ];
+  const summary = job?.summary || null;
+  const pct = job && job.total > 0 ? Math.min(100, Math.round((job.processed / job.total) * 100)) : 0;
+
+  const pathRow = h('div', { className: 'kbr-wiz-pathrow' },
+    h('input', {
+      className: 'kbr-input kbr-wiz-path',
+      type: 'text',
+      value: pathValue,
+      placeholder: '~/Zotero',
+      'aria-label': t('zoteroPath'),
+      onChange: (event) => setPathValue(event.target.value),
+      onKeyDown: (event) => { if (event.key === 'Enter') void doScan(pathValue); },
+    }),
+    h(KbrButton, {
+      size: 'sm', icon: 'refresh', disabled: scanning,
+      onClick: () => { void doScan(pathValue); },
+    }, scanning ? t('zoteroScanning') : t('zoteroScan')));
+
+  const step1Body = h('div', { className: 'kbr-wiz-sec' },
+    h('div', { className: 'kbr-wiz-label' }, t('zoteroPath')),
+    pathRow,
+    h('div', { className: 'kbr-wiz-hint' }, t('zoteroPathHint')),
+    scanError ? h(KbrError, null, scanError) : null,
+    scan?.found === false
+      ? h('div', { className: 'kbr-wiz-hint' }, scan.message || t('zoteroNotFound'))
+      : null,
+    scan?.found
+      ? h('div', { className: 'kbr-wiz-stats' },
+        statRows.map(([key, label]) => h('div', { key, className: 'kbr-wiz-stat' },
+          h('b', null, String(stats[key] ?? 0)),
+          h('span', null, t(label)))))
+      : null,
+    scan?.found
+      ? h('div', { className: 'kbr-wiz-sec' },
+        h('div', { className: 'kbr-wiz-label' }, t('zoteroCollectionsTitle')),
+        collections.length === 0
+          ? h('div', { className: 'kbr-wiz-hint' }, t('zoteroNoCollections'))
+          : h('div', { className: 'kbr-wiz-collhead' },
+            h('button', {
+              type: 'button', className: 'kbr-wiz-link',
+              onClick: () => setSelected(new Set(collections.map((entry) => entry.key))),
+            }, t('zoteroSelectAll')),
+            h('button', {
+              type: 'button', className: 'kbr-wiz-link',
+              onClick: () => setSelected(new Set()),
+            }, t('zoteroClearAll'))),
+        collections.length === 0
+          ? null
+          : h('div', { className: 'kbr-wiz-colls' },
+            collections.map((entry) => h('label', {
+              key: entry.key,
+              className: 'kbr-wiz-coll',
+              style: { paddingLeft: `${8 + collectionDepth(entry) * 16}px` },
+            },
+              h('input', {
+                type: 'checkbox',
+                checked: selected.has(entry.key),
+                onChange: () => toggleCollection(entry.key),
+              }),
+              h('span', { className: 'kbr-wiz-coll-name' }, entry.name),
+              h('span', { className: 'kbr-wiz-coll-n' }, String(entry.itemCount || 0))))))
+      : null);
+
+  const optionRow = (key, label, hint) => h('label', { key, className: 'kbr-wiz-option' },
+    h('input', {
+      type: 'checkbox',
+      checked: Boolean(options[key]),
+      onChange: (event) => setOptions((prev) => ({ ...prev, [key]: event.target.checked })),
+    }),
+    h('span', null, label),
+    hint ? h('em', null, hint) : null);
+
+  const step2Body = h('div', { className: 'kbr-wiz-sec' },
+    h('div', { className: 'kbr-wiz-label' }, t('zoteroPdfMode')),
+    h('label', { className: 'kbr-wiz-option' },
+      h('input', {
+        type: 'radio', name: 'zotero-pdf-mode', checked: options.pdfMode === 'copy',
+        onChange: () => setOptions((prev) => ({ ...prev, pdfMode: 'copy' })),
+      }),
+      h('span', null, t('zoteroPdfCopy'))),
+    h('label', { className: 'kbr-wiz-option' },
+      h('input', {
+        type: 'radio', name: 'zotero-pdf-mode', checked: options.pdfMode === 'symlink',
+        onChange: () => setOptions((prev) => ({ ...prev, pdfMode: 'symlink' })),
+      }),
+      h('span', null, t('zoteroPdfSymlink'))),
+    h('div', { className: 'kbr-wiz-sec' },
+      optionRow('importCollections', t('zoteroImportCollections')),
+      optionRow('importAnnotations', t('zoteroImportAnnotations')),
+      optionRow('extractText', t('zoteroExtractText'))),
+    jobError ? h(KbrError, null, jobError) : null);
+
+  const step3Body = h('div', { className: 'kbr-wiz-sec' },
+    h('div', { className: 'kbr-wiz-progress' },
+      h('div', { className: 'kbr-wiz-bar' }, h('span', { style: { width: `${pct}%` } })),
+      h('div', { className: 'kbr-wiz-progressline' },
+        h('span', null, job?.status === 'running' ? t('zoteroProgress') : t('zoteroDone')),
+        h('span', null, `${Number(job?.processed) || 0} / ${Number(job?.total) || 0}`))),
+    h('div', { className: 'kbr-wiz-counts' },
+      h('span', null, `${t('zoteroImported')} ${Number(job?.imported) || 0}`),
+      h('span', null, `${t('zoteroSkipped')} ${Number(job?.skipped) || 0}`),
+      h('span', null, `${t('zoteroFailed')} ${Number(job?.failed) || 0}`)),
+    jobError ? h(KbrError, null, jobError) : null,
+    job?.status === 'done'
+      ? h('div', { className: 'kbr-wiz-summary' },
+        h('div', { className: 'kbr-wiz-done' },
+          h(Icon, { name: 'check', size: 14 }),
+          h('span', null, t('zoteroDone'))),
+        h('div', { className: 'kbr-wiz-hint' }, t('zoteroFinishedHint')),
+        summary
+          ? h('div', { className: 'kbr-wiz-counts' },
+            h('span', null, `${t('zoteroStatsPdf')} ${Number(summary.pdfs) || 0}`),
+            h('span', null, `${t('zoteroStatsAnnotations')} ${Number(summary.annotations) || 0}`),
+            h('span', null, `${t('zoteroStatsCollections')} ${Number(summary.collections) || 0}`))
+          : null)
+      : null,
+    job?.status === 'running'
+      ? h('div', { className: 'kbr-wiz-hint' }, t('zoteroProgress'))
+      : null);
+
+  const footer = h('div', { className: 'kbr-wiz-foot' },
+    step !== 3
+      ? h(KbrButton, {
+        size: 'sm', variant: 'ghost', disabled: starting,
+        onClick: close,
+      }, t('zoteroCancel'))
+      : null,
+    step === 2
+      ? h(KbrButton, {
+        size: 'sm', variant: 'ghost', disabled: starting,
+        onClick: () => setStep(1),
+      }, t('zoteroBack'))
+      : null,
+    step === 1
+      ? h(KbrButton, {
+        size: 'sm', variant: 'primary', icon: 'arrowRight', disabled: scanning || scan?.found !== true,
+        onClick: () => setStep(2),
+      }, t('zoteroNext'))
+      : null,
+    step === 2
+      ? h(KbrButton, {
+        size: 'sm', variant: 'primary', icon: 'download', disabled: starting,
+        onClick: () => { void start(); },
+      }, starting ? t('zoteroProgress') : t('zoteroStart'))
+      : null,
+    step === 3
+      ? h(KbrButton, {
+        size: 'sm', variant: 'primary',
+        onClick: close,
+        disabled: job?.status === 'running' && !jobError,
+      }, t('zoteroClose'))
+      : null);
+
+  const stepLabels = ['zoteroStep1', 'zoteroStep2', 'zoteroStep3'];
+  return h('div', {
+    className: 'kbr-modal',
+    role: 'dialog',
+    'aria-modal': 'true',
+    onMouseDown: (event) => { if (event.target === event.currentTarget) close(); },
+  },
+    h('div', { className: 'kbr-wiz-card' },
+      h('div', { className: 'kbr-wiz-head' },
+        h('div', null,
+          h('div', { className: 'kbr-wiz-title' }, t('zoteroTitle')),
+          h('div', { className: 'kbr-wiz-sub' }, t(stepLabels[step - 1]))),
+        h(KbrIconButton, {
+          icon: 'close', label: t('close'),
+          disabled: job?.status === 'running' && !jobError,
+          onClick: close,
+        })),
+      h('div', { className: 'kbr-wiz-steps' },
+        stepLabels.map((label, index) => h('div', {
+          key: label,
+          className: `kbr-wiz-step${step === index + 1 ? ' on' : ''}${step > index + 1 ? ' done' : ''}`,
+        }, h('span', null, String(index + 1)), h('em', null, t(label))))),
+      h('div', { className: 'kbr-wiz-body' }, step === 1 ? step1Body : step === 2 ? step2Body : step3Body),
+      footer));
+}
+
 const LIB_SORT_OPTIONS = [
   ['yearDesc', 'sortYearDesc'],
   ['yearAsc', 'sortYearAsc'],
@@ -2921,6 +3427,7 @@ function LibraryPanel(props) {
   const {
     t, loadPapers, openPaper, setRead, getProgress, listShelf, toggleShelf,
     listCollections, createCollection, updateCollection, deleteCollection, assignCollections,
+    scanZotero, startZoteroImport, zoteroStatus,
   } = props;
   const [papers, setPapers] = kbrUseState(null);
   const [query, setQuery] = kbrUseState('');
@@ -2950,6 +3457,8 @@ function LibraryPanel(props) {
   const [creating, setCreating] = kbrUseState(null);
   const [renaming, setRenaming] = kbrUseState(null);
   const [confirmDelete, setConfirmDelete] = kbrUseState('');
+  // Zotero 迁移向导：入口在顶栏与空态页，弹窗自己管 3 步状态。
+  const [zoteroOpen, setZoteroOpen] = kbrUseState(false);
   const toastTimer = kbrUseRef(null);
   const rootRef = kbrUseRef(null);
   const userToggledNav = kbrUseRef(false);
@@ -3368,7 +3877,13 @@ function LibraryPanel(props) {
         h(LibBreadcrumb, {
           t, nav, collections, tagFilter, count: filtered.length,
           onHome: resetFilters, onPickFolder: pickFolder, onPickCollection: pickCollection, onPickSmart: pickSmart,
-        }))),
+        }),
+        h(KbrButton, {
+          size: 'sm',
+          variant: 'ghost',
+          icon: 'download',
+          onClick: () => setZoteroOpen(true),
+        }, t('zoteroImport')))),
     navOpen
       ? h('div', { className: 'kbr-nav' },
         h(NavSection, { title: t('navCategory'), className: 'kbr-nav-sec-smart' },
@@ -3435,7 +3950,13 @@ function LibraryPanel(props) {
       ? h('div', { className: 'kbr-scroll' }, h(KbrSkeleton, { rows: 7 }))
       : h('div', { className: 'kbr-scroll' },
         visible.length === 0
-          ? emptyNode
+          ? h('div', { className: 'kbr-emptywrap' },
+            emptyNode,
+            all.length === 0 && !loading
+              ? h(KbrButton, {
+                size: 'sm', icon: 'download', onClick: () => setZoteroOpen(true),
+              }, t('zoteroImport'))
+              : null)
           : visibleGroups.map((group) => h('div', { key: group.key, className: 'kbr-group-wrap' },
             group.label
               ? h('div', { className: 'kbr-group' },
@@ -3469,6 +3990,19 @@ function LibraryPanel(props) {
             h(KbrButton, { size: 'sm', icon: 'chevronDown', onClick: () => setLimit((value) => value + PAGE_ROWS) },
               t('showMore')))
           : null),
+    zoteroOpen
+      ? h(ZoteroImportWizard, {
+        t,
+        scanZotero,
+        startZoteroImport,
+        zoteroStatus,
+        onClose: () => setZoteroOpen(false),
+        onImported: () => {
+          refresh();
+          notify(t('zoteroDone'));
+        },
+      })
+      : null,
     toast ? h('div', { className: 'kbr-toast' }, h(Icon, { name: 'check', size: 12 }), h('span', null, toast)) : null);
 }
 
@@ -4273,6 +4807,10 @@ function HighlightLayer({ items, k, onPick, activeId }) {
   if (!Array.isArray(items) || items.length === 0) return null;
   return h('div', { className: 'kbr-hls' },
     items.map((item) => (item.bbox
+      && Number.isFinite(Number(item.bbox.xMin))
+      && Number.isFinite(Number(item.bbox.xMax))
+      && Number.isFinite(Number(item.bbox.yMin))
+      && Number.isFinite(Number(item.bbox.yMax))
       ? h('span', {
         key: item.id,
         className: 'kbr-hl' + (onPick ? ' clickable' : '') + (activeId === item.id ? ' on' : ''),
@@ -6029,12 +6567,12 @@ function pdfRectToCss(viewport, pageHeight, rect) {
   const y2 = Number(rect.yMax);
   if (![x1, x2, y1, y2].every(Number.isFinite)) return null;
   const baseY = viewportBaseY(viewport, pageHeight);
-  const points = [
-    [x1, baseY - y1],
-    [x2, baseY - y1],
-    [x1, baseY - y2],
-    [x2, baseY - y2],
-  ].map(([x, y]) => viewport.convertToViewportPoint(x, y));
+  // 旧数据存的是「左上角原点」，先翻成 PDF 原生左下角；Zotero 导入的 rects
+  // 本来就是 PDF 原生坐标（bbox.origin === 'pdf-bottom-left'），直接用。
+  const native = rect.origin === 'pdf-bottom-left'
+    ? [[x1, y1], [x2, y1], [x1, y2], [x2, y2]]
+    : [[x1, baseY - y1], [x2, baseY - y1], [x1, baseY - y2], [x2, baseY - y2]];
+  const points = native.map(([x, y]) => viewport.convertToViewportPoint(x, y));
   const xs = points.map((point) => point[0]);
   const ys = points.map((point) => point[1]);
   const left = Math.min(...xs);
@@ -6134,18 +6672,33 @@ function mergePdfRects(rects) {
   return out;
 }
 
+function bboxOrigin(bbox) {
+  const raw = String(bbox?.rectsOrigin || bbox?.origin || '').toLowerCase();
+  return raw === 'pdf-bottom-left' || raw === 'bottom-left' || raw === 'zotero' ? 'pdf-bottom-left' : 'top-left';
+}
+
 function bboxRects(bbox) {
   if (!bbox || typeof bbox !== 'object') return [];
   if (Array.isArray(bbox.rects) && bbox.rects.length) {
-    return bbox.rects.filter((rect) => rect
-      && Number.isFinite(Number(rect.xMin))
-      && Number.isFinite(Number(rect.xMax))
-      && Number.isFinite(Number(rect.yMin))
-      && Number.isFinite(Number(rect.yMax)));
+    const origin = bboxOrigin(bbox);
+    const out = [];
+    for (const rect of bbox.rects) {
+      // Zotero 的 position.rects 是数字数组 [x1,y1,x2,y2]（PDF 左下角原点）。
+      if (Array.isArray(rect) && rect.length >= 4) {
+        const [xMin, yMin, xMax, yMax] = rect.map((value) => Number(value));
+        if ([xMin, yMin, xMax, yMax].every(Number.isFinite)) out.push({ xMin, yMin, xMax, yMax, origin });
+        continue;
+      }
+      if (rect && Number.isFinite(Number(rect.xMin)) && Number.isFinite(Number(rect.xMax))
+        && Number.isFinite(Number(rect.yMin)) && Number.isFinite(Number(rect.yMax))) {
+        out.push({ ...rect, xMin: Number(rect.xMin), yMin: Number(rect.yMin), xMax: Number(rect.xMax), yMax: Number(rect.yMax), origin });
+      }
+    }
+    return out;
   }
   if (Number.isFinite(Number(bbox.xMin)) && Number.isFinite(Number(bbox.xMax))
     && Number.isFinite(Number(bbox.yMin)) && Number.isFinite(Number(bbox.yMax))) {
-    return [bbox];
+    return [{ ...bbox, xMin: Number(bbox.xMin), yMin: Number(bbox.yMin), xMax: Number(bbox.xMax), yMax: Number(bbox.yMax), origin: bboxOrigin(bbox) }];
   }
   // 极老的 bbox 用 x/y/w/h；顺手兼容一下。
   if (Number.isFinite(Number(bbox.x)) && Number.isFinite(Number(bbox.y))
@@ -6155,6 +6708,7 @@ function bboxRects(bbox) {
       yMin: Number(bbox.y),
       xMax: Number(bbox.x) + Number(bbox.w),
       yMax: Number(bbox.y) + Number(bbox.h),
+      origin: 'top-left',
     }];
   }
   return [];
@@ -6460,6 +7014,10 @@ async function readPdfLinks(doc, pageNo, viewport) {
 
 function _pdfRectToCssForTest(viewport, pageHeight, rect) {
   return pdfRectToCss(viewport, pageHeight, rect);
+}
+
+function _bboxRectsForTest(bbox) {
+  return bboxRects(bbox);
 }
 
 function _searchPdfItemsForTest(items, query) {
@@ -9221,6 +9779,10 @@ function createKbrFace(ctx, t) {
     }),
     deleteCollection: (id) => requestJson(API_BASE + '/collections?id=' + encodeURIComponent(id), { method: 'DELETE' }),
     assignCollections: (paperId, collectionIds) => post(API_BASE + '/collections/assign', { paperId, collectionIds }),
+    // --- 从本地 Zotero 迁移（只读扫描 Zotero，写的是 Lectero 自己的笔记/state） ---
+    scanZotero: (payload) => post(API_BASE + '/import/zotero/scan', payload || {}),
+    startZoteroImport: (payload) => post(API_BASE + '/import/zotero/start', payload || {}),
+    zoteroStatus: (jobId) => getJson(API_BASE + '/import/zotero/status?jobId=' + encodeURIComponent(jobId)),
     listNotes: (params) => {
       const query = new URLSearchParams();
       if (params && params.paperId) query.set('paperId', params.paperId);

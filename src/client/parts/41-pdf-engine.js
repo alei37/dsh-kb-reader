@@ -202,12 +202,12 @@ function pdfRectToCss(viewport, pageHeight, rect) {
   const y2 = Number(rect.yMax);
   if (![x1, x2, y1, y2].every(Number.isFinite)) return null;
   const baseY = viewportBaseY(viewport, pageHeight);
-  const points = [
-    [x1, baseY - y1],
-    [x2, baseY - y1],
-    [x1, baseY - y2],
-    [x2, baseY - y2],
-  ].map(([x, y]) => viewport.convertToViewportPoint(x, y));
+  // 旧数据存的是「左上角原点」，先翻成 PDF 原生左下角；Zotero 导入的 rects
+  // 本来就是 PDF 原生坐标（bbox.origin === 'pdf-bottom-left'），直接用。
+  const native = rect.origin === 'pdf-bottom-left'
+    ? [[x1, y1], [x2, y1], [x1, y2], [x2, y2]]
+    : [[x1, baseY - y1], [x2, baseY - y1], [x1, baseY - y2], [x2, baseY - y2]];
+  const points = native.map(([x, y]) => viewport.convertToViewportPoint(x, y));
   const xs = points.map((point) => point[0]);
   const ys = points.map((point) => point[1]);
   const left = Math.min(...xs);
@@ -307,18 +307,33 @@ function mergePdfRects(rects) {
   return out;
 }
 
+function bboxOrigin(bbox) {
+  const raw = String(bbox?.rectsOrigin || bbox?.origin || '').toLowerCase();
+  return raw === 'pdf-bottom-left' || raw === 'bottom-left' || raw === 'zotero' ? 'pdf-bottom-left' : 'top-left';
+}
+
 function bboxRects(bbox) {
   if (!bbox || typeof bbox !== 'object') return [];
   if (Array.isArray(bbox.rects) && bbox.rects.length) {
-    return bbox.rects.filter((rect) => rect
-      && Number.isFinite(Number(rect.xMin))
-      && Number.isFinite(Number(rect.xMax))
-      && Number.isFinite(Number(rect.yMin))
-      && Number.isFinite(Number(rect.yMax)));
+    const origin = bboxOrigin(bbox);
+    const out = [];
+    for (const rect of bbox.rects) {
+      // Zotero 的 position.rects 是数字数组 [x1,y1,x2,y2]（PDF 左下角原点）。
+      if (Array.isArray(rect) && rect.length >= 4) {
+        const [xMin, yMin, xMax, yMax] = rect.map((value) => Number(value));
+        if ([xMin, yMin, xMax, yMax].every(Number.isFinite)) out.push({ xMin, yMin, xMax, yMax, origin });
+        continue;
+      }
+      if (rect && Number.isFinite(Number(rect.xMin)) && Number.isFinite(Number(rect.xMax))
+        && Number.isFinite(Number(rect.yMin)) && Number.isFinite(Number(rect.yMax))) {
+        out.push({ ...rect, xMin: Number(rect.xMin), yMin: Number(rect.yMin), xMax: Number(rect.xMax), yMax: Number(rect.yMax), origin });
+      }
+    }
+    return out;
   }
   if (Number.isFinite(Number(bbox.xMin)) && Number.isFinite(Number(bbox.xMax))
     && Number.isFinite(Number(bbox.yMin)) && Number.isFinite(Number(bbox.yMax))) {
-    return [bbox];
+    return [{ ...bbox, xMin: Number(bbox.xMin), yMin: Number(bbox.yMin), xMax: Number(bbox.xMax), yMax: Number(bbox.yMax), origin: bboxOrigin(bbox) }];
   }
   // 极老的 bbox 用 x/y/w/h；顺手兼容一下。
   if (Number.isFinite(Number(bbox.x)) && Number.isFinite(Number(bbox.y))
@@ -328,6 +343,7 @@ function bboxRects(bbox) {
       yMin: Number(bbox.y),
       xMax: Number(bbox.x) + Number(bbox.w),
       yMax: Number(bbox.y) + Number(bbox.h),
+      origin: 'top-left',
     }];
   }
   return [];
@@ -633,6 +649,10 @@ async function readPdfLinks(doc, pageNo, viewport) {
 
 function _pdfRectToCssForTest(viewport, pageHeight, rect) {
   return pdfRectToCss(viewport, pageHeight, rect);
+}
+
+function _bboxRectsForTest(bbox) {
+  return bboxRects(bbox);
 }
 
 function _searchPdfItemsForTest(items, query) {

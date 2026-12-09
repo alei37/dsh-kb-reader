@@ -257,6 +257,24 @@ function makeFace() {
     }),
     listShelf: async () => ({ total: 1, shelf: [{ paperId: 'p2', label: '', addedAt: 9 }] }),
     toggleShelf: async () => ({}),
+    // Zotero 迁移向导（截图用假数据，不碰真实 Zotero）
+    scanZotero: async () => ({
+      zoteroDir: '/home/ljl/Zotero', found: true,
+      stats: { papers: 187, withPdf: 157, collections: 21, annotations: 46, notes: 132, trash: 0 },
+      collections: [
+        { key: 'ROOT', name: '构造与各向异性', parentKey: null, itemCount: 42 },
+        { key: 'C1', name: '剪切波分裂', parentKey: 'ROOT', itemCount: 18 },
+        { key: 'C2', name: '接收函数', parentKey: 'ROOT', itemCount: 7 },
+        { key: 'PROG', name: '程序', parentKey: null, itemCount: 2 },
+      ],
+      collectionTree: [],
+    }),
+    startZoteroImport: async () => ({ jobId: 'preview-job' }),
+    zoteroStatus: async () => ({
+      jobId: 'preview-job', status: 'done', total: 187, processed: 187,
+      imported: 180, skipped: 7, failed: 0, errors: [],
+      summary: { pdfs: 150, annotations: 46, collections: 21 },
+    }),
     subscribeOpen: () => () => {},
     openPaper: () => {},
   };
@@ -697,6 +715,40 @@ async function main() {
     },
   })).markup + '';
 
+  // Zotero 迁移向导：入口按钮 -> 扫描预览 -> 选项 -> 完成摘要。
+  const buttonByText = (nodes, text) => nodes.find((node) => {
+    const kids = Array.isArray(node.props.children) ? node.props.children : [node.props.children];
+    return kids.filter((kid) => typeof kid === 'string').join('') === text;
+  });
+  const openWizard = async (extra) => renderAt(400, libraryTree(), {
+    after: async ({ findByClass, update }) => {
+      const open = buttonByText(findByClass('kbr-btn'), '从 Zotero 导入');
+      if (!open) throw new Error('zotero import button not found');
+      await open.props.onClick();
+      for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+      await update();
+      if (extra) await extra({ findByClass, update });
+      return update();
+    },
+  });
+  const wizardStep1 = (await openWizard()).markup + '';
+  const wizardStep2 = (await openWizard(async ({ findByClass, update }) => {
+    const next = buttonByText(findByClass('kbr-btn'), '下一步');
+    if (!next) throw new Error('wizard next button not found');
+    await next.props.onClick();
+    return update();
+  })).markup + '';
+  const wizardStep3 = (await openWizard(async ({ findByClass, update }) => {
+    const next = buttonByText(findByClass('kbr-btn'), '下一步');
+    await next.props.onClick();
+    await update();
+    const start = buttonByText(findByClass('kbr-btn'), '开始迁移');
+    if (!start) throw new Error('wizard start button not found');
+    await start.props.onClick();
+    for (let i = 0; i < 8; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    return update();
+  })).markup + '';
+
   // Library loading skeleton: never resolve loadPapers.
   const libraryLoading400 = (await renderAt(400, createElement(LibraryPanel, {
     t,
@@ -816,6 +868,12 @@ async function main() {
     ['reader-selection-400-dark', selection400, 400, 760, 'dark'],
     ['reader-abs-400-light', abs400, 400, 700, 'light'],
     ['reader-abs-400-dark', abs400, 400, 700, 'dark'],
+    ['library-zotero-step1-400-light', wizardStep1, 400, 900, 'light'],
+    ['library-zotero-step1-400-dark', wizardStep1, 400, 900, 'dark'],
+    ['library-zotero-step2-400-light', wizardStep2, 400, 900, 'light'],
+    ['library-zotero-step2-400-dark', wizardStep2, 400, 900, 'dark'],
+    ['library-zotero-step3-400-light', wizardStep3, 400, 900, 'light'],
+    ['library-zotero-step3-400-dark', wizardStep3, 400, 900, 'dark'],
     ['library-empty-400-light', libraryEmpty400, 400, 560, 'light'],
     ['library-loading-400-light', libraryLoading400, 400, 560, 'light'],
     ['library-more-400-light', libraryMore400, 400, 900, 'light'],
