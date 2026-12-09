@@ -53,6 +53,14 @@ const safeUrl = context._safePdfExternalUrlForTest;
 const joinItems = context._joinTextItemsForTest;
 const pageLabelAt = context._pageLabelAtForTest;
 const resolvePageLabel = context._resolvePageLabelForTest;
+const nextZoom = context._nextZoomStepForTest;
+const initialPageJump = context._initialPageJumpForTest;
+const pageAtOffset = context._pageAtOffsetForTest;
+const captureAnchor = context._captureScrollAnchorForTest;
+const scrollTarget = context._scrollTargetForAnchorForTest;
+const mergePrefs = context._mergeReaderPrefsForTest;
+const readGlobalPrefs = context._readGlobalReaderPrefsForTest;
+const writeGlobalPrefs = context._writeGlobalReaderPrefsForTest;
 const readBookmarks = context.readBookmarks;
 const writeBookmarks = context.writeBookmarks;
 assert.equal(typeof search, 'function', 'search helper missing');
@@ -71,6 +79,56 @@ assert.equal(pageLabelAt(['i', '', 'iii'], 2), '2');
 assert.equal(resolvePageLabel('ii', 9, ['i', 'ii', 'iii']), 2);
 assert.equal(resolvePageLabel('4', 9, ['i', 'ii', 'iii']), 4);
 assert.equal(resolvePageLabel('nope', 9, ['i', 'ii', 'iii']), 0);
+
+// 同一篇 tab 参数页码变化：只在真的换页时跳，避免重挂载闪屏。
+assert.equal(initialPageJump(0, 5, 1), 5);
+assert.equal(initialPageJump(5, 5, 1), 0, 'same parameter should not re-jump');
+assert.equal(initialPageJump(3, 5, 5), 0, 'already on that page should not jump');
+assert.equal(initialPageJump(5, 0, 1), 0);
+assert.equal(initialPageJump(0, 0, 1), 0);
+
+// 缩放档位：只走到存在的档，边界不越界。
+assert.equal(nextZoom(100, 1), 125);
+assert.equal(nextZoom(100, -1), 75);
+assert.equal(nextZoom(50, -1), 50);
+assert.equal(nextZoom(400, 1), 400);
+
+// 连续滚动：页位置二分（offsetTop 相对 stage，页间有 gap）。
+const positions = [
+  { page: 1, top: 0, left: 0, width: 600, height: 800 },
+  { page: 2, top: 814, left: 0, width: 600, height: 800 },
+  { page: 3, top: 1628, left: 0, width: 600, height: 800 },
+];
+assert.equal(pageAtOffset(positions, 0), 1);
+assert.equal(pageAtOffset(positions, 813), 1);
+assert.equal(pageAtOffset(positions, 814), 2);
+assert.equal(pageAtOffset(positions, 2000), 3);
+assert.equal(pageAtOffset([], 100), 0);
+assert.equal(pageAtOffset(positions, -5), 1);
+
+// 缩放锚点：视口中心落在页内的比例，缩放后按同一比例还原。
+const anchor = captureAnchor(positions, 1000, 400, 0, 300);
+assert.equal(anchor.page, 2);
+assert.ok(Math.abs(anchor.ratioY - ((1000 + 400 - 814) / 800)) < 1e-9);
+const target = scrollTarget(positions, anchor);
+assert.ok(Math.abs(target.top - 1000) < 1e-9);
+assert.ok(Math.abs(target.left - 0) < 1e-9, 'horizontal anchor should round-trip');
+
+// 偏好：连续滚动默认开；全局偏好压过单篇旧字段。
+const defaults = mergePrefs({}, {});
+assert.equal(defaults.scrollMode, true);
+assert.equal(defaults.zoomMode, 'fit-width');
+assert.equal(defaults.zoomPct, 100);
+assert.equal(defaults.dark, false);
+assert.equal(mergePrefs({ scrollMode: false }, { scrollMode: true }).scrollMode, false);
+assert.equal(mergePrefs({}, { scrollMode: false, zoomMode: 'custom', zoomPct: 150 }).scrollMode, false);
+assert.equal(mergePrefs({}, { zoomMode: 'custom', zoomPct: 150 }).zoomPct, 150);
+assert.equal(mergePrefs({ dark: true }, {}).dark, true);
+
+writeGlobalPrefs({ scrollMode: false, zoomPct: 125 });
+const globalRoundTrip = readGlobalPrefs();
+assert.equal(globalRoundTrip.scrollMode, false);
+assert.equal(globalRoundTrip.zoomPct, 125);
 
 writeBookmarks('p1', [
   { page: 3, label: 'methods', createdAt: 2 },

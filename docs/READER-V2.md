@@ -257,3 +257,74 @@ client.js（HMR entry，单 factory）
 - **测试**：`scripts/test-reader-v2.mjs` 增加整篇搜索进度/跨页命中/abort、链接协议、片段空格（英文/中文/字距标题）、CropBox、页旋转断言。
 
 验证：`npm run check` 全绿；真机全文 `splitting` 显示 8 页命中、片段 `FAST TRACK PAPER ...`，扫描中可见进度。
+
+### 10.6 交互重构：Zotero 手感（0.3.0，2026-12-09 下午）
+
+目标不是再加功能，而是把「读长文」的连续动作做顺：默认连续滚动、缩放不丢位置、
+键盘/拖拽能用、工具条不再占两行。
+
+**修掉的 Bug**
+
+- `PdfReaderPanel` 把 `kbrUseState(() => readReaderPrefs(id))` 当成对象用，
+  `prefs.zoomMode` 永远是 `undefined`，单篇偏好从来没生效过。改为
+  `const [prefs] = …`。
+- `ReaderBody` 的 key 原来是 `${id}:${page}:${title}`，tab 参数里的页码一变
+  整棵阅读器卸载重建：画布闪、滚动位置丢。改为 key 只用论文 id，页码变化在
+  `PdfReaderPanel` 内用 `initialPageJump` + `goto(initialPage)` 处理。
+- 续读/首次带页码打开时，页码状态变了但连续滚动没有滚过去：加
+  `pendingScrollPageRef`，等 doc + 页 shell 就绪后再落位（实测打开即停在
+  保存的第 2 页，视口中心也是第 2 页）。
+
+**全局偏好**
+
+- `dsh-kb-reader:reader:global` 存 `{scrollMode, zoomMode, zoomPct, dark}`，
+  所有论文共用；单篇 key 只留 `{rotation, focus}`。
+- `scrollMode` 默认 `true`；旧版本写在单篇 key 里的缩放字段作为迁移来源，
+  全局字段优先。
+
+**连续滚动与缩放**
+
+- 页位置缓存 `pageTopsRef`（offsetTop/Left/Width/Height），缩放/旋转/页数/
+  pageSizes 变化后 rAF 重新量一次；滚动时 `pageAtOffset` 二分找当前页，
+  `requestAnimationFrame` 节流，不再每次 scroll 逐页 `getBoundingClientRect()`。
+- `Ctrl/Cmd + 滚轮`：stage 上原生非 passive wheel 监听，`preventDefault`
+  后按档位缩放；缩放前记录鼠标所在页的相对比例（`captureScrollAnchor`），
+  重排后用 `scrollTargetForAnchor` 还原 scrollTop/scrollLeft。旋转同理。
+  实测 72%→75% 锚点漂移 0.0004，旋转 0°→90° 漂移 0.001（页内比例）。
+- 放大后 `Space` + 左键拖拽平移：keydown/keyup 维护 space 状态，mousedown
+  记录起点，mousemove 直接改 scrollLeft/Top；实测拖 140×220px，滚动量一致。
+- `PdfPageView` 用 `React.memo`（测试渲染器的极简 React 没有 memo 时自动退回），
+  父级用 `annotationsByPage` Map 和 `handleSelect/handleBlank/openAnnotation/goto`
+  稳定回调，避免页码变化重渲染整篇 9 页。
+
+**工具条与划词浮条**
+
+- 工具栏单行 37px：目录、上一页/页码/下一页、缩小/百分比/放大、查找、标注抽屉
+  （带数量 badge）、`···`。`···` 弹层放连续/单页、适应宽度/页面、旋转、
+  夜间、专注、缩略图、书签、相关论文、原 PDF；Escape/点外部关闭。
+- 删除 stage 的 `onMouseDown -> root.focus()`（会打断拖选）。键盘改为两层：
+  root 内事件走 root 的 onKeyDown；阅读器可见且焦点不在输入框时，document
+  兜底（先点工具栏按钮再按方向键也能用）。连续模式下 ↑/↓ 滚 16%、
+  PgUp/PgDn 滚 90%，不再要求先点进画布。
+- `BubbleColors + BubbleMenu` 两个 fixed 浮层合并为 `PdfSelectionBubble`：
+  一个 340×65 的两行浮条，上排 3 种标记 + 5 色，下排翻译/问 AI/记笔记/复制；
+  旧组件保留给 v1 阅读器。
+
+**验证**
+
+- 单测新增：`nextZoomStep`、`pageAtOffset` 二分、`captureScrollAnchor` ↔
+  `scrollTargetForAnchor` 往返、`mergeReaderPrefs`（连续默认开、全局优先、
+  旧字段迁移）、`initialPageJump`、全局 prefs 读写。
+- render-smoke 新增：PDF 工具栏只有一行、`···` 至少 9 项且点击会回调、
+  合并浮条只有一层且 5 色/4 动作/3 标记，点色与点动作都触发回调。
+- 真机（DSH 3080，headless Chrome，注入本机 auth cookie）：
+  - 首开连续模式：`kbr-pdf-stage scroll`，9 页 shell / 3 个 canvas 预载，
+    工具条 1 行 37px，`dsh-kb-reader:reader:global` 写入 `scrollMode:true`；
+  - 连续滚动 50% → 页码 1→5；Ctrl+滚轮 72%→75% 锚点漂移 0.0004；
+  - `Space` 拖拽平移 140×220px，scrollLeft/Top 同步 140/220，松手退出；
+  - 划词：浮条 328×65、2 行、5 色、4 动作，点红色后 badge 4→5；
+  - `···` 菜单 10 项、188×327 落在 340px 侧栏内；Escape/再点关闭；
+  - 340px 容器工具条 `clientWidth=scrollWidth=340`；
+  - 查找 `splitting` → 1/9 处匹配；标注点击弹 popover；书签/缩略图从 `···`
+    正常打开；旋转 90° 后仍停在同一页同一比例。
+- `npm run check` 全绿；`client.js` 由 336,539 → 359,176 bytes。

@@ -174,8 +174,11 @@ function ReaderBody(props) {
     return h('div', { className: 'kbr-root' },
       h(KbrEmpty, { icon: 'book', title: t('emptyTitle'), hint: t('emptyHint') }));
   }
+  // key 只用论文 id：同一篇里跳页/更新标题不能让整棵阅读器卸载重建，
+  // 否则连续滚动的滚动位置、缩放和已渲染画布都会闪一下回到初始态。
+  // 页码变化由 PdfReaderPanel 内部的 effect 调 goto(initialPage) 完成。
   return h(ReaderPanel, {
-    key: `${active.id}:${active.page}:${active.title}`,
+    key: active.id,
     t, id: active.id, initialPage: active.page, face, title: active.title,
   });
 }

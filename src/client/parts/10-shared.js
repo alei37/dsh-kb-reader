@@ -81,10 +81,10 @@ const MESSAGES = {
     zoomIn: '放大', zoomOut: '缩小', zoomFit: '适应宽度', zoomFitPage: '适应页面', pageJump: '跳转到页',
     pdfDark: '夜间阅读', pdfLight: '日间阅读', rotatePage: '旋转',
     markHighlight: '高亮', markUnderline: '下划线', markStrikeout: '删除线', filterThisPage: '本页',
-    pdfFallback: 'PDF 引擎不可用，已切换到页面图模式', pdfOpening: '正在打开 PDF…',
+    pdfFallback: 'PDF 引擎不可用，已切换到页面图模式', pdfOpening: '正在打开 PDF…', pdfDarkName: '夜间 PDF',
     scrollOn: '连续滚动', scrollOff: '单页模式',
     toc: '目录', tocEmptyTitle: '没抽出目录', tocEmptyHint: '这篇的版式不适合抽小节标题，用页码读吧', tocFilter: '筛选目录…', tocFilterEmpty: '没有匹配的标题',
-    bookmarks: '书签', bookmarkAdd: '记住当前页', bookmarkPlaceholder: '书签名（可空）', bookmarkEmpty: '还没有书签。输入名字，或直接点 + 记住当前页。', bookmarkSaved: '已保存', bookmarkRecent: '最近位置', bookmarkRecentAt: '刚才读到', bookmarkDelete: '删除书签', bookmarkAdded: '已加书签', bookmarkDeleted: '已删书签',
+    moreActions: '更多操作', bookmarks: '书签', bookmarkAdd: '记住当前页', bookmarkPlaceholder: '书签名（可空）', bookmarkEmpty: '还没有书签。输入名字，或直接点 + 记住当前页。', bookmarkSaved: '已保存', bookmarkRecent: '最近位置', bookmarkRecentAt: '刚才读到', bookmarkDelete: '删除书签', bookmarkAdded: '已加书签', bookmarkDeleted: '已删书签',
     findInPage: '页内查找', findPlaceholder: '在本文中查找…', findNone: '本页没有匹配', findCount: '处匹配',
     findScopePage: '本页', findScopePaper: '全文', findInPaper: '整篇查找', findWholePlaceholder: '在整篇里查找…',
     findPages: '命中 ', findPagesUnit: ' 页', findScanning: '扫描 ', findScanningUnit: ' 页', findPaperNone: '全文没有匹配', findNoText: '这篇没有可检索的文本', findGoPage: '跳到第 ',
@@ -177,10 +177,10 @@ const MESSAGES = {
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomFit: 'Fit width', zoomFitPage: 'Fit page', pageJump: 'Go to page',
     pdfDark: 'Night reading', pdfLight: 'Day reading', rotatePage: 'Rotate',
     markHighlight: 'Highlight', markUnderline: 'Underline', markStrikeout: 'Strikeout', filterThisPage: 'This page',
-    pdfFallback: 'PDF engine unavailable; switched to page images', pdfOpening: 'Opening PDF…',
+    pdfFallback: 'PDF engine unavailable; switched to page images', pdfOpening: 'Opening PDF…', pdfDarkName: 'Dark PDF',
     scrollOn: 'Continuous scroll', scrollOff: 'Single page',
     toc: 'Contents', tocEmptyTitle: 'No outline found', tocEmptyHint: 'This layout has no usable headings — read by page number', tocFilter: 'Filter outline…', tocFilterEmpty: 'No matching headings',
-    bookmarks: 'Bookmarks', bookmarkAdd: 'Bookmark this page', bookmarkPlaceholder: 'Bookmark label (optional)', bookmarkEmpty: 'No bookmarks yet. Name one, or press + to remember this page.', bookmarkSaved: 'Saved', bookmarkRecent: 'Recent locations', bookmarkRecentAt: 'Came from', bookmarkDelete: 'Delete bookmark', bookmarkAdded: 'Bookmark added', bookmarkDeleted: 'Bookmark removed',
+    moreActions: 'More actions', bookmarks: 'Bookmarks', bookmarkAdd: 'Bookmark this page', bookmarkPlaceholder: 'Bookmark label (optional)', bookmarkEmpty: 'No bookmarks yet. Name one, or press + to remember this page.', bookmarkSaved: 'Saved', bookmarkRecent: 'Recent locations', bookmarkRecentAt: 'Came from', bookmarkDelete: 'Delete bookmark', bookmarkAdded: 'Bookmark added', bookmarkDeleted: 'Bookmark removed',
     findInPage: 'Find in page', findPlaceholder: 'Find in this paper…', findNone: 'No match on this page', findCount: ' matches',
     findScopePage: 'Page', findScopePaper: 'Whole paper', findInPaper: 'Find in whole paper', findWholePlaceholder: 'Find in the whole paper…',
     findPages: 'Found on ', findPagesUnit: ' pages', findScanning: 'Scanning ', findScanningUnit: ' pages', findPaperNone: 'No match in this paper', findNoText: 'This paper has no searchable text', findGoPage: 'Go to page ',
@@ -882,6 +882,29 @@ const CSS_CHUNKS = [`
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 .kbr-bubble-sep { width: 1px; height: 16px; background: var(--kbr-line); margin: 0 2px; }
+/* Zotero 风格划词浮条：一个浮层两行，上排标记类型 + 颜色，下排读的动作。 */
+.kbr-selbubble {
+  position: fixed; z-index: 9999; display: flex; flex-direction: column; gap: 3px;
+  padding: 5px 6px; border-radius: 11px; border: 1px solid var(--kbr-line);
+  background: var(--kbr-raised); box-shadow: var(--kbr-shadow);
+  animation: kbr-pop .12s ease-out;
+}
+.kbr-selbubble-row { display: flex; align-items: center; gap: 3px; }
+.kbr-selbubble-colors { gap: 4px; }
+.kbr-selbubble-sep { flex: 0 0 auto; width: 1px; height: 16px; background: var(--kbr-line); margin: 0 2px; }
+.kbr-selbubble-act {
+  flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  height: 28px; padding: 0 5px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--kbr-fg2); font: inherit; font-size: 11.5px;
+  cursor: pointer; white-space: nowrap; min-width: 0;
+}
+.kbr-selbubble-act span { overflow: hidden; text-overflow: ellipsis; }
+.kbr-selbubble-act:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-selbubble-act.primary { background: var(--kbr-accent-weak); color: var(--kbr-accent); font-weight: 600; }
+.kbr-selbubble-act.primary:hover { background: var(--kbr-accent); color: #fff; }
+.kbr-selbubble-act:disabled { opacity: .45; cursor: default; }
+.kbr-selbubble .kbr-markmodes { display: flex; gap: 1px; }
+.kbr-selbubble .kbr-markmode { width: 22px; height: 22px; }
 
 /* ---------- translation drawer ---------- */
 .kbr-drawer { flex: 0 0 auto; background: var(--kbr-surface); border-top: 1px solid var(--kbr-line); display: flex; flex-direction: column; max-height: 46%; }
@@ -1160,14 +1183,31 @@ const CSS_CHUNKS = [`
 }
 
 .kbr-pdf-toolbar {
-  flex: 0 0 auto; background: var(--kbr-surface);
+  position: relative; flex: 0 0 auto; background: var(--kbr-surface);
   border-bottom: 1px solid var(--kbr-line);
 }
 .kbr-pdf-tb-row { display: flex; align-items: center; gap: 3px; padding: 4px 6px; min-width: 0; }
-.kbr-pdf-tb-actions {
-  border-top: 1px solid var(--kbr-line); overflow-x: auto; scrollbar-width: none;
+.kbr-pdf-tb-single { flex-wrap: nowrap; overflow: visible; }
+.kbr-pdf-tb-single .kbr-pageinput { width: 34px; }
+.kbr-tool-sep { flex: 0 0 auto; width: 1px; height: 16px; background: var(--kbr-line); margin: 0 1px; }
+.kbr-pdf-morewrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+.kbr-pdf-more {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 80;
+  min-width: 188px; max-width: calc(100vw - 24px); padding: 5px;
+  display: flex; flex-direction: column; gap: 1px;
+  background: var(--kbr-raised); border: 1px solid var(--kbr-line);
+  border-radius: var(--kbr-r-md); box-shadow: var(--kbr-shadow);
+  animation: kbr-pop .12s ease-out;
 }
-.kbr-pdf-tb-actions::-webkit-scrollbar { height: 0; }
+.kbr-pdf-more-item {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 6px 8px; border: 0; border-radius: var(--kbr-r-sm);
+  background: transparent; color: var(--kbr-fg2); font: inherit;
+  font-size: 12px; text-align: left; cursor: pointer; white-space: nowrap;
+}
+.kbr-pdf-more-item:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-pdf-more-item.on { color: var(--kbr-accent); }
+.kbr-pdf-more-item span:nth-child(2) { flex: 1; min-width: 0; }
 .kbr-pdf-progress { height: 2px; background: var(--kbr-line); overflow: hidden; }
 .kbr-pdf-progress span { display: block; height: 100%; background: var(--kbr-accent); transition: width .18s ease; }
 
@@ -1184,6 +1224,8 @@ const CSS_CHUNKS = [`
   display: flex; align-items: center; justify-content: center; gap: 7px;
   font-size: 12px; color: var(--kbr-fg3);
 }
+.kbr-pdf-stage.pan-ready { cursor: grab; }
+.kbr-pdf-stage.panning, .kbr-pdf-stage.panning * { cursor: grabbing; user-select: none; }
 .kbr-pdf-stage::-webkit-scrollbar { width: 9px; height: 9px; }
 .kbr-pdf-stage::-webkit-scrollbar-thumb {
   background: var(--dsw-alias-scrollbar-bg-l2, rgba(0,0,0,.2)); border-radius: 999px;
@@ -1470,6 +1512,7 @@ const ICON_PATHS = {
   fitPage: 'M5 4.5h14v15H5z|M5 9h14|M9 4.5v4.5|M15 4.5v4.5',
   rotate: 'M20 12a8 8 0 1 1-2.35-5.65|M20.4 3.6v5h-5',
   bookmark: 'M6 4.5h12v15l-6-4-6 4z',
+  more: 'M6 12h.01|M12 12h.01|M18 12h.01',
   moon: 'M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8 8.6 8.6 0 1 0 20.2 14.6z',
   sun: 'M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z|M12 2.6v2|M12 19.4v2|M4.6 12h-2|M21.4 12h-2|M6.3 6.3l1.4 1.4|M16.3 16.3l1.4 1.4|M17.7 6.3l-1.4 1.4|M7.7 16.3l-1.4 1.4',
   underline: 'M7 4.5v6a5 5 0 0 0 10 0v-6|M5.5 20h13',

@@ -275,6 +275,8 @@ const window = {
 // 这里给个最小实现，把「下载了什么」记到 window.__download 上供断言。
 const downloadCapture = { filename: '', text: '', clicks: 0 };
 const documentStub = {
+  addEventListener() {},
+  removeEventListener() {},
   createElement(tag) {
     if (tag !== 'a') return { click() {}, remove() {}, setAttribute() {} };
     return {
@@ -1082,5 +1084,76 @@ deleteBtn.props.onClick();
 await new Promise((resolve) => setTimeout(resolve, 0));
 await update();
 assert.ok(calls.some((call) => call[0] === 'deleteNote'), 'deleteNote was not called');
+
+// ------------------------------------------------ PDF v2 toolbar & selection bubble
+const pdfParts = window.__dshKbReaderInternals.pdf || {};
+const PdfToolbar = pdfParts.PdfToolbar;
+const PdfSelectionBubble = pdfParts.PdfSelectionBubble;
+assert.ok(PdfToolbar && PdfSelectionBubble, 'pdf v2 components not exported');
+
+const noop = () => {};
+let toggledScroll = 0;
+const toolbarProps = {
+  t, page: 3, pageCount: 9, pageLabels: [], zoomLabel: 100,
+  dark: false, rotation: 0, scrollMode: true, focusMode: false,
+  tocOpen: false, findOpen: false, thumbsOpen: false, bookmarksOpen: false,
+  bookmarkCount: 2, relatedOpen: false, drawerOpen: false, annotCount: 3, hasPdf: true,
+  onGoto: noop, onZoomIn: noop, onZoomOut: noop, onToggleToc: noop, onToggleFind: noop,
+  onToggleDrawer: noop, onFitWidth: noop, onFitPage: noop, onToggleScroll: () => { toggledScroll += 1; },
+  onToggleDark: noop, onRotate: noop, onToggleFocus: noop, onToggleThumbs: noop,
+  onToggleBookmarks: noop, onToggleRelated: noop, onOpenPdf: noop,
+};
+let pdfHtml = await render(createElement(PdfToolbar, toolbarProps));
+assert.equal(findByClass('kbr-pdf-tb-row').length, 1, 'pdf toolbar must stay on one row');
+assert.equal(findByClass('kbr-pdf-tb-actions').length, 0, 'second toolbar row should be gone');
+assert.ok(pdfHtml.includes('kbr-pdf-morewrap'), 'more menu trigger missing');
+const moreBtn = findByClass('kbr-iconbtn').find((node) => node.props.title === '更多操作');
+assert.ok(moreBtn, 'more button missing');
+await moreBtn.props.onClick();
+pdfHtml = await update();
+const moreItems = findByClass('kbr-pdf-more-item');
+assert.ok(moreItems.length >= 9, 'secondary actions should move into the ··· menu, got ' + moreItems.length);
+const moreLabel = (node) => {
+  const kids = node.props.children;
+  const label = Array.isArray(kids) ? kids[1] : null;
+  return label && label.props ? String(label.props.children) : '';
+};
+assert.ok(moreItems.some((node) => moreLabel(node).includes('连续滚动')), 'scroll toggle missing from menu');
+assert.ok(moreItems.some((node) => moreLabel(node).includes('缩略图')), 'thumbnails missing from menu');
+const scrollItem = moreItems.find((node) => moreLabel(node).includes('连续滚动'));
+await scrollItem.props.onClick();
+pdfHtml = await update();
+assert.equal(toggledScroll, 1, 'menu item should call the high-frequency handler');
+assert.equal(findByClass('kbr-pdf-more-item').length, 0, 'menu should close after picking an item');
+
+const picked = [];
+const acted = [];
+const modes = [];
+const bubbleAnchor = { left: 200, top: 300, bottom: 320, paneLeft: 0, paneWidth: 420 };
+const bubbleHtml = await render(createElement(PdfSelectionBubble, {
+  t, anchor: bubbleAnchor, busy: false, mode: 'highlight',
+  onMode: (mode) => modes.push(mode),
+  onPick: (color) => picked.push(color),
+  onAction: (action) => acted.push(action),
+}));
+assert.equal(findByClass('kbr-selbubble').length, 1, 'selection bubble should be one merged layer');
+assert.equal(findByClass('kbr-bubble').length, 0, 'old separate bubble must not render');
+assert.equal(findByClass('kbr-swatch').length, 5, 'five highlight colours expected');
+assert.equal(findByClass('kbr-selbubble-act').length, 4, 'four reading actions expected');
+for (const label of ['翻译', '问 AI', '记笔记', '复制']) {
+  assert.ok(bubbleHtml.includes(label), 'bubble action missing: ' + label);
+}
+const bubbleSwatches = findByClass('kbr-swatch');
+await bubbleSwatches[3].props.onClick();
+assert.equal(picked[0], 'blue', 'clicking a colour must reach the annotation handler');
+const bubbleActs = findByClass('kbr-selbubble-act');
+await bubbleActs[0].props.onClick();
+assert.equal(acted[0], 'translate', 'translate action must reach runAction');
+await bubbleActs[3].props.onClick();
+assert.equal(acted[1], 'copy', 'copy action must reach runAction');
+const bubbleModes = findByClass('kbr-markmode');
+assert.ok(bubbleModes.length >= 3, 'mark type switch missing');
+await bubbleModes[1].props.onClick();
+assert.equal(modes[0], 'underline', 'mark type switch must update mode');
 
 process.stdout.write('render smoke passed\n');

@@ -88,7 +88,7 @@ function PdfLinkLayer({ links, onOpen }) {
     }));
 }
 
-function PdfPageView(props) {
+function PdfPageViewInner(props) {
   const {
     doc, lib, pageNo, scale, rotation, width, height, pageHeight,
     dark, annotations, findRects, activeFind, markBbox, markMode,
@@ -390,6 +390,16 @@ function PdfPageView(props) {
     h('span', { className: 'kbr-pdf-pageno' }, String(pageNo)));
 
 }
+
+/**
+ * 连续滚动时父级状态（页码、查找、当前标注）一变就会重渲染整条页列表。
+ * 页本身只在 doc/scale/rotation/自身标注变化时才需要动，所以用 React.memo
+ * 挡住无关重渲染；测试用的极简 React 实现没有 memo，就退回原组件。
+ */
+const PdfPageView = (typeof React !== 'undefined' && React && typeof React.memo === 'function')
+  ? React.memo(PdfPageViewInner)
+  : PdfPageViewInner;
+
 /**
  * 缩略图直接用 PDF.js 渲染：不依赖 Host 的 /thumb 路由（Host 可能没装
  * mutool，或运行中的 Host 还是旧代码）。宽 96px 左右，画布很小。

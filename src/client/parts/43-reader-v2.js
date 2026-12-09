@@ -10,10 +10,14 @@
 // ===========================================================================
 
 const READER_PREFS_PREFIX = 'dsh-kb-reader:reader:';
+const READER_GLOBAL_PREFS_KEY = READER_PREFS_PREFIX + 'global';
 const PDF_ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 300, 400];
 const PDF_GUTTER = 16;
 const PDF_FIND_DEBOUNCE = 150;
+const PDF_DEFAULT_SCROLL_MODE = true;
+const PDF_EMPTY_LIST = [];
 
+/** 单篇偏好：旋转/专注，以及旧版本写在这里的缩放字段（迁移用）。 */
 function readReaderPrefs(id) {
   try {
     const raw = window.localStorage?.getItem(READER_PREFS_PREFIX + id);
@@ -27,6 +31,91 @@ function writeReaderPrefs(id, prefs) {
   try {
     window.localStorage?.setItem(READER_PREFS_PREFIX + id, JSON.stringify(prefs));
   } catch { /* 隐私模式/配额满：不阻断阅读 */ }
+}
+
+/** 全局偏好：连续滚动/缩放/夜间，所有论文共用一份，像 Zotero 的 View 菜单。 */
+function readGlobalReaderPrefs() {
+  try {
+    const raw = window.localStorage?.getItem(READER_GLOBAL_PREFS_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch { return {}; }
+}
+
+function writeGlobalReaderPrefs(prefs) {
+  try {
+    window.localStorage?.setItem(READER_GLOBAL_PREFS_KEY, JSON.stringify(prefs || {}));
+  } catch { /* ignore */ }
+}
+
+function mergeReaderPrefs(globalPrefs, localPrefs) {
+  const global = globalPrefs && typeof globalPrefs === 'object' ? globalPrefs : {};
+  const local = localPrefs && typeof localPrefs === 'object' ? localPrefs : {};
+  // 旧版本把缩放/滚动写在单篇 key 下：本地字段只是迁移来源，全局字段优先。
+  return {
+    zoomMode: global.zoomMode || local.zoomMode || 'fit-width',
+    zoomPct: Number(global.zoomPct) || Number(local.zoomPct) || 100,
+    scrollMode: global.scrollMode === undefined
+      ? (local.scrollMode === undefined ? PDF_DEFAULT_SCROLL_MODE : Boolean(local.scrollMode))
+      : Boolean(global.scrollMode),
+    dark: global.dark === undefined ? Boolean(local.dark) : Boolean(global.dark),
+    rotation: Number(local.rotation) || 0,
+    focus: Boolean(local.focus),
+  };
+}
+
+function nextZoomStep(currentPct, direction) {
+  if (direction > 0) {
+    return PDF_ZOOM_STEPS.find((value) => value > currentPct + 2) ?? PDF_ZOOM_STEPS[PDF_ZOOM_STEPS.length - 1];
+  }
+  const lower = PDF_ZOOM_STEPS.filter((value) => value < currentPct - 2);
+  return lower.length ? lower[lower.length - 1] : PDF_ZOOM_STEPS[0];
+}
+
+/**
+ * 连续滚动时页的位置缓存。offsetTop 相对 stage，页尺寸由 shell 固定，
+ * 缩放/旋转/页数变化后才需要重新量一次；滚动时只做二分，不再逐页
+ * getBoundingClientRect()。
+ */
+function pageAtOffset(positions, y) {
+  if (!Array.isArray(positions) || positions.length === 0) return 0;
+  let lo = 0;
+  let hi = positions.length - 1;
+  let found = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (Number(positions[mid].top) <= y) { found = mid; lo = mid + 1; }
+    else hi = mid - 1;
+  }
+  return Number(positions[found].page) || 0;
+}
+
+/** 记录「视口参考点在当前页里的相对位置」，缩放/旋转后用同一比例还原。 */
+function captureScrollAnchor(positions, scrollTop, viewY, scrollLeft, viewX) {
+  if (!Array.isArray(positions) || positions.length === 0) return null;
+  const page = pageAtOffset(positions, scrollTop + viewY) || Number(positions[0].page) || 1;
+  const entry = positions.find((item) => Number(item.page) === page) || positions[0];
+  const width = Math.max(1, Number(entry.width) || 1);
+  const height = Math.max(1, Number(entry.height) || 1);
+  return {
+    page: Number(entry.page) || 1,
+    ratioY: (scrollTop + viewY - Number(entry.top || 0)) / height,
+    ratioX: (scrollLeft + viewX - Number(entry.left || 0)) / width,
+    viewY,
+    viewX,
+  };
+}
+
+function scrollTargetForAnchor(positions, anchor) {
+  if (!anchor || !Array.isArray(positions) || positions.length === 0) return null;
+  const entry = positions.find((item) => Number(item.page) === Number(anchor.page));
+  if (!entry) return null;
+  const width = Math.max(1, Number(entry.width) || 1);
+  const height = Math.max(1, Number(entry.height) || 1);
+  return {
+    top: Math.max(0, Number(entry.top || 0) + anchor.ratioY * height - anchor.viewY),
+    left: Math.max(0, Number(entry.left || 0) + anchor.ratioX * width - anchor.viewX),
+  };
 }
 
 function pdfPctToScale(pct) {
@@ -106,6 +195,18 @@ function resolvePageLabel(raw, pageCount, pageLabels) {
   return 0;
 }
 
+/**
+ * ReaderBody 的 key 固定为论文 id 后，tab 参数里的页码变化走这里判断：
+ * 只有「真的变了」且「不是当前页」才跳，避免首次挂载/重复参数触发多余 goto。
+ */
+function initialPageJump(previousPage, nextPage, currentPage) {
+  const next = Number(nextPage) || 0;
+  const previous = Number(previousPage) || 0;
+  const current = Number(currentPage) || 0;
+  if (!next || next === previous || next === current) return 0;
+  return next;
+}
+
 function PdfPageInput({ t, page, pageCount, pageLabels, onGoto }) {
   const display = pageLabelAt(pageLabels, page);
   const [draft, setDraft] = kbrUseState(display);
@@ -134,53 +235,150 @@ function PdfPageInput({ t, page, pageCount, pageLabels, onGoto }) {
     h('span', { className: 'kbr-pagetotal' }, '/ ' + (pageCount || '?')));
 }
 
+/**
+ * 工具栏：只留高频动作，一行放得下就不要再占第二行。
+ * 目录 / 页码 / 缩放 / 查找 / 标注 / 「···」；单页连续、旋转、夜间、专注、
+ * 缩略图、书签、相关论文、外部打开都收进「···」，把高度还给正文。
+ */
 function PdfToolbar(props) {
   const {
-    t, page, pageCount, pageLabels, zoomLabel, dark, rotation, scrollMode, focusMode,
+    t, page, pageCount, pageLabels, zoomLabel, scrollMode, dark, rotation, focusMode,
     tocOpen, findOpen, thumbsOpen, bookmarksOpen, bookmarkCount, relatedOpen,
     drawerOpen, annotCount, hasPdf,
-    onGoto, onZoomIn, onZoomOut, onFitWidth, onFitPage, onToggleDark, onRotate,
-    onToggleScroll, onToggleFocus, onToggleToc, onToggleFind, onToggleThumbs,
-    onToggleBookmarks, onToggleRelated, onToggleDrawer, onOpenPdf,
+    onGoto, onZoomIn, onZoomOut, onToggleToc, onToggleFind, onToggleDrawer,
+    onFitWidth, onFitPage, onToggleScroll, onToggleDark, onRotate, onToggleFocus,
+    onToggleThumbs, onToggleBookmarks, onToggleRelated, onOpenPdf,
   } = props;
+  const [moreOpen, setMoreOpen] = kbrUseState(false);
+  const moreRef = kbrUseRef(null);
+  kbrUseEffect(() => {
+    if (!moreOpen) return undefined;
+    const onDown = (event) => {
+      if (moreRef.current && !moreRef.current.contains(event.target)) setMoreOpen(false);
+    };
+    const onKey = (event) => { if (event.key === 'Escape') setMoreOpen(false); };
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [moreOpen]);
   const progress = pageCount ? Math.max(1, Math.min(100, Math.round((page / pageCount) * 100))) : 0;
+  const menuItem = (key, icon, label, onClick, active) => h('button', {
+    key,
+    type: 'button',
+    className: 'kbr-pdf-more-item' + (active ? ' on' : ''),
+    onClick: () => { setMoreOpen(false); onClick(); },
+  }, h(Icon, { name: icon, size: 13 }), h('span', null, label), active ? h(Icon, { name: 'check', size: 12 }) : null);
   return h('div', { className: 'kbr-pdf-toolbar' },
-    h('div', { className: 'kbr-pdf-tb-row' },
-      h('div', { className: 'kbr-tool' },
-        h(KbrIconButton, { icon: 'chevronLeft', label: t('prevPage'), disabled: page <= 1, onClick: () => onGoto(page - 1) }),
-        h(PdfPageInput, { t, page, pageCount, pageLabels, onGoto }),
-        h(KbrIconButton, { icon: 'chevronRight', label: t('nextPage'), disabled: pageCount ? page >= pageCount : true, onClick: () => onGoto(page + 1) })),
-      h('span', { className: 'kbr-grow' }),
-      h('div', { className: 'kbr-tool' },
-        h(KbrIconButton, { icon: 'minus', label: t('zoomOut'), onClick: onZoomOut }),
-        h('span', { className: 'kbr-zoomlabel' }, zoomLabel + '%'),
-        h(KbrIconButton, { icon: 'plus', label: t('zoomIn'), onClick: onZoomIn })),
-      h('div', { className: 'kbr-tool' },
-        h(KbrIconButton, { icon: 'fit', label: t('zoomFit'), onClick: onFitWidth }),
-        h(KbrIconButton, { icon: 'fitPage', label: t('zoomFitPage'), onClick: onFitPage }))),
-    h('div', { className: 'kbr-pdf-tb-row kbr-pdf-tb-actions' },
+    h('div', { className: 'kbr-pdf-tb-row kbr-pdf-tb-single' },
       h(KbrIconButton, { icon: 'toc', label: t('toc'), active: tocOpen, onClick: onToggleToc }),
+      h('span', { className: 'kbr-tool-sep' }),
+      h(KbrIconButton, { icon: 'chevronLeft', label: t('prevPage'), disabled: page <= 1, onClick: () => onGoto(page - 1) }),
+      h(PdfPageInput, { t, page, pageCount, pageLabels, onGoto }),
+      h(KbrIconButton, { icon: 'chevronRight', label: t('nextPage'), disabled: pageCount ? page >= pageCount : true, onClick: () => onGoto(page + 1) }),
+      h('span', { className: 'kbr-grow' }),
+      h(KbrIconButton, { icon: 'minus', label: t('zoomOut'), onClick: onZoomOut }),
+      h('span', { className: 'kbr-zoomlabel' }, zoomLabel + '%'),
+      h(KbrIconButton, { icon: 'plus', label: t('zoomIn'), onClick: onZoomIn }),
+      h('span', { className: 'kbr-tool-sep' }),
       h(KbrIconButton, { icon: 'search', label: t('findInPage'), active: findOpen, onClick: onToggleFind }),
-      h(KbrIconButton, { icon: 'grid', label: t('thumbsTitle'), active: thumbsOpen, onClick: onToggleThumbs }),
-      h('span', { className: 'kbr-pdf-iconwrap' },
-        h(KbrIconButton, { icon: 'bookmark', label: t('bookmarks'), active: bookmarksOpen, onClick: onToggleBookmarks }),
-        bookmarkCount > 0 ? h('span', { className: 'kbr-pdf-iconbadge' }, String(bookmarkCount > 99 ? '99+' : bookmarkCount)) : null),
       h('span', { className: 'kbr-pdf-iconwrap' },
         h(KbrIconButton, { icon: 'highlight', label: t('hlDrawer'), active: drawerOpen, onClick: onToggleDrawer }),
         annotCount > 0 ? h('span', { className: 'kbr-pdf-iconbadge' }, String(annotCount > 99 ? '99+' : annotCount)) : null),
-      h(KbrIconButton, { icon: 'link', label: t('relatedTitle'), active: relatedOpen, onClick: onToggleRelated }),
-      h(KbrIconButton, { icon: dark ? 'sun' : 'moon', label: dark ? t('pdfLight') : t('pdfDark'), active: dark, onClick: onToggleDark }),
-      h(KbrIconButton, { icon: 'rotate', label: t('rotatePage') + ' ' + rotation + '°', onClick: onRotate }),
-      h(KbrIconButton, { icon: 'eye', label: focusMode ? t('focusExit') : t('focusMode'), active: focusMode, onClick: onToggleFocus }),
-      h(KbrIconButton, {
-        icon: 'scroll',
-        label: scrollMode ? t('scrollOff') : t('scrollOn'),
-        active: scrollMode,
-        onClick: onToggleScroll,
-      }),
-      hasPdf ? h(KbrIconButton, { icon: 'external', label: t('openPdf'), onClick: onOpenPdf }) : null),
+      h('span', { className: 'kbr-pdf-morewrap', ref: moreRef },
+        h(KbrIconButton, {
+          icon: 'more',
+          label: t('moreActions'),
+          active: moreOpen,
+          'aria-expanded': moreOpen,
+          onClick: () => setMoreOpen((value) => !value),
+        }),
+        moreOpen
+          ? h('div', { className: 'kbr-pdf-more', role: 'menu' },
+            menuItem('scroll', 'scroll', t('scrollOn'), onToggleScroll, scrollMode),
+            menuItem('fitWidth', 'fit', t('zoomFit'), onFitWidth),
+            menuItem('fitPage', 'fitPage', t('zoomFitPage'), onFitPage),
+            menuItem('rotate', 'rotate', t('rotatePage') + ' ' + rotation + '°', onRotate),
+            menuItem('dark', dark ? 'sun' : 'moon', t('pdfDarkName'), onToggleDark, dark),
+            menuItem('focus', 'eye', focusMode ? t('focusExit') : t('focusMode'), onToggleFocus, focusMode),
+            menuItem('thumbs', 'grid', t('thumbsTitle'), onToggleThumbs, thumbsOpen),
+            menuItem('bookmarks', 'bookmark', t('bookmarks'), onToggleBookmarks, bookmarksOpen),
+            menuItem('related', 'link', t('relatedTitle'), onToggleRelated, relatedOpen),
+            hasPdf ? menuItem('external', 'external', t('openPdf'), onOpenPdf) : null)
+          : null)),
     h('div', { className: 'kbr-pdf-progress', 'aria-hidden': 'true' },
       h('span', { style: { width: progress + '%' } })));
+}
+
+/**
+ * 划词浮条：一个浮层，上排标记类型 + 颜色（点色即落标注），下排读的动作。
+ * v2 早期是「颜色条 + 动作条」两个 fixed 浮层，位置各算各的，窄侧栏里
+ * 经常互相压住；Zotero 的做法是一条紧凑工具条，这里照做。
+ */
+function PdfSelectionBubble({ t, anchor, busy, mode, onMode, onPick, onAction }) {
+  if (!anchor) return null;
+  const full = 340;
+  const paneLeft = Number.isFinite(anchor.paneLeft) ? anchor.paneLeft : 0;
+  const paneWidth = Number.isFinite(anchor.paneWidth) && anchor.paneWidth > 0
+    ? anchor.paneWidth
+    : (typeof window === 'undefined' ? 400 : window.innerWidth);
+  const width = Math.min(full, Math.max(236, paneWidth - 12));
+  const left = Math.max(paneLeft + 6, Math.min(anchor.left - 8, paneLeft + paneWidth - width - 6));
+  const below = anchor.top < 132;
+  const top = below ? anchor.bottom + 8 : Math.max(8, anchor.top - 116);
+  const modes = [
+    ['highlight', 'markHighlight', 'highlight'],
+    ['underline', 'markUnderline', 'underline'],
+    ['strikeout', 'markStrikeout', 'strike'],
+  ];
+  const actions = [
+    ['translate', 'translate', 'translate'],
+    ['ask', 'chat', 'askAi'],
+    ['note', 'pencil', 'noteAction'],
+    ['copy', 'copy', 'copy'],
+  ];
+  return h('div', {
+    className: 'kbr-selbubble' + (below ? ' below' : ''),
+    style: { left, top, width },
+    role: 'dialog',
+    'aria-label': t('hlColor'),
+    onMouseDown: (event) => event.preventDefault(),
+  },
+    h('div', { className: 'kbr-selbubble-row kbr-selbubble-colors' },
+      h('span', { className: 'kbr-markmodes' },
+        modes.map(([key, labelKey, icon]) => h('button', {
+          key,
+          type: 'button',
+          className: 'kbr-markmode' + ((mode || 'highlight') === key ? ' on' : ''),
+          title: t(labelKey),
+          'aria-label': t(labelKey),
+          'aria-pressed': (mode || 'highlight') === key,
+          disabled: busy,
+          onClick: () => onMode(key),
+        }, h(Icon, { name: icon, size: 12 })))),
+      h('span', { className: 'kbr-selbubble-sep' }),
+      HL_COLORS.map((color) => h('button', {
+        key: color.key,
+        type: 'button',
+        className: 'kbr-swatch',
+        title: t(color.labelKey),
+        'aria-label': t(color.labelKey),
+        'data-color': color.key,
+        style: { '--sw-fill': color.fill, '--sw-ink': color.ink },
+        disabled: busy,
+        onClick: () => onPick(color.key),
+      }, h('span', { className: 'kbr-swatch-dot' })))),
+    h('div', { className: 'kbr-selbubble-row kbr-selbubble-actions' },
+      actions.map(([key, icon, labelKey]) => h('button', {
+        key,
+        type: 'button',
+        className: 'kbr-selbubble-act' + (key === 'ask' ? ' primary' : ''),
+        title: t(labelKey),
+        disabled: busy && key !== 'copy',
+        onClick: () => onAction(key),
+      }, h(Icon, { name: icon, size: 13 }), h('span', null, t(labelKey))))));
 }
 
 function PdfAnnotationPopover(props) {
@@ -270,7 +468,8 @@ function PdfAnnotationFilters({ t, filter, color, pageOnly, onFilter, onColor, o
 }
 
 function PdfReaderPanel({ t, id, initialPage, face, title }) {
-  const prefs = kbrUseState(() => readReaderPrefs(id));
+  // 全局偏好（连续/缩放/夜间）所有论文共用；旋转/专注按篇记录。
+  const [prefs] = kbrUseState(() => mergeReaderPrefs(readGlobalReaderPrefs(), readReaderPrefs(id)));
   const faceRef = kbrUseRef(face);
   faceRef.current = face;
   const currentIdRef = kbrUseRef(id);
@@ -312,6 +511,8 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const [rotation, setRotation] = kbrUseState(Number(prefs.rotation) || 0);
   const [dark, setDark] = kbrUseState(Boolean(prefs.dark));
   const [focusMode, setFocusMode] = kbrUseState(Boolean(prefs.focus));
+  const [spaceHeld, setSpaceHeld] = kbrUseState(false);
+  const [panning, setPanning] = kbrUseState(false);
 
   const [tocOpen, setTocOpen] = kbrUseState(false);
   const [pageLabels, setPageLabels] = kbrUseState([]);
@@ -341,6 +542,16 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const pageRef = kbrUseRef(page);
   pageRef.current = page;
   const resumedRef = kbrUseRef('');
+  const stageHoverRef = kbrUseRef(false);
+  const pageTopsRef = kbrUseRef(PDF_EMPTY_LIST);
+  const pendingAnchorRef = kbrUseRef(null);
+  const scrollRafRef = kbrUseRef(0);
+  const spaceRef = kbrUseRef(false);
+  const panRef = kbrUseRef(null);
+  const keyRef = kbrUseRef(null);
+  const scaleRef = kbrUseRef(1);
+  const firstGeometry = kbrUseRef(true);
+  const pendingScrollPageRef = kbrUseRef(0);
   const stageBox = useElementBox(stageRef, detail && docState.status === 'ready' ? 1 : 0);
 
   const notify = kbrUseCallback((message) => {
@@ -524,7 +735,9 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     if (resumedRef.current === id) return undefined;
     resumedRef.current = id;
     if (Number(initialPage) > 1) {
-      setPage(Math.max(1, Number(initialPage)));
+      const target = Math.max(1, Number(initialPage));
+      pendingScrollPageRef.current = target;
+      setPage(target);
       return undefined;
     }
     let alive = true;
@@ -535,6 +748,8 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         if (!alive || !Number.isFinite(saved) || saved < 2) return;
         const total = pageCount || 0;
         if (total && saved > total) return;
+        // 续读只在页码变的时候滚动；等 doc/pageCount ready 后由下面的 effect 落位。
+        pendingScrollPageRef.current = saved;
         setPage(saved);
         notify(t('resumed') + saved + t('resumedEnd'));
       })
@@ -557,9 +772,8 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   }, [detail, id, page]);
 
   kbrUseEffect(() => {
-    writeReaderPrefs(id, {
-      zoomMode, zoomPct, scrollMode, dark, rotation, focus: focusMode,
-    });
+    writeGlobalReaderPrefs({ scrollMode, zoomMode, zoomPct, dark });
+    writeReaderPrefs(id, { rotation, focus: focusMode });
   }, [id, zoomMode, zoomPct, scrollMode, dark, rotation, focusMode]);
 
   // ---------------------------------------------------------------- outline
@@ -619,15 +833,115 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const totalWidth = Math.max(1, pageDims.width);
   const totalHeight = Math.max(1, pageDims.height);
 
-  // 缩放/旋转后把当前页送回视口，避免连续模式下「读着读着不知道飘哪去了」。
-  const firstGeometry = kbrUseRef(true);
-  kbrUseEffect(() => {
-    if (!scrollMode || !stageRef.current) return;
-    if (firstGeometry.current) { firstGeometry.current = false; return; }
+  // 页位置缓存：缩放/旋转/页数变化后才重新量；滚动只做二分。
+  scaleRef.current = scale;
+
+  const measurePageTops = kbrUseCallback(() => {
     const node = stageRef.current;
-    const el = node.querySelector?.('[data-page="' + pageRef.current + '"]');
-    if (el) node.scrollTop = Math.max(0, el.offsetTop - 8);
-  }, [scale, rotation, scrollMode]);
+    if (!node) return PDF_EMPTY_LIST;
+    const out = [];
+    const nodes = node.querySelectorAll?.('[data-page]') || [];
+    for (const el of nodes) {
+      const pageNo = Number(el.getAttribute('data-page')) || out.length + 1;
+      out.push({
+        page: pageNo,
+        top: el.offsetTop,
+        left: el.offsetLeft,
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+      });
+    }
+    pageTopsRef.current = out;
+    return out;
+  }, []);
+
+  kbrUseEffect(() => {
+    if (docState.status !== 'ready' || !scrollMode) return undefined;
+    const raf = requestAnimationFrame(() => { measurePageTops(); });
+    return () => cancelAnimationFrame(raf);
+  }, [docState.status, scrollMode, scale, rotation, pageCount, pageSizes, measurePageTops]);
+
+  const dropOverlays = kbrUseCallback(() => {
+    setSelection(null);
+    setAnchor(null);
+    setActiveAnnotId('');
+    setAnnotAnchor(null);
+    try { window.getSelection()?.removeAllRanges(); } catch { /* ignore */ }
+  }, []);
+
+  /** 记录视口参考点（鼠标或视口中心）落在当前页里的相对比例。 */
+  const captureAnchorAt = kbrUseCallback((viewY, viewX) => {
+    const node = stageRef.current;
+    if (!node) return null;
+    const positions = pageTopsRef.current.length ? pageTopsRef.current : measurePageTops();
+    return captureScrollAnchor(
+      positions,
+      node.scrollTop,
+      viewY === undefined ? node.clientHeight / 2 : viewY,
+      node.scrollLeft,
+      viewX === undefined ? node.clientWidth / 2 : viewX,
+    );
+  }, [measurePageTops]);
+
+  const scrollToPage = kbrUseCallback((target) => {
+    const node = stageRef.current;
+    if (!node) return;
+    if (!scrollMode) { node.scrollTop = 0; node.scrollLeft = 0; return; }
+    const positions = pageTopsRef.current.length ? pageTopsRef.current : measurePageTops();
+    const entry = positions.find((item) => Number(item.page) === Number(target));
+    if (!entry) { node.scrollTop = 0; return; }
+    node.scrollTop = Math.max(0, entry.top - 8);
+    node.scrollLeft = 0;
+  }, [scrollMode, measurePageTops]);
+
+  /** 连续模式下的键盘滚动：不依赖 stage 有没有焦点。 */
+  const scrollStageBy = kbrUseCallback((ratio) => {
+    const node = stageRef.current;
+    if (!node) return;
+    const step = Math.max(120, node.clientHeight * Math.abs(ratio));
+    const delta = ratio < 0 ? -step : step;
+    node.scrollTop = Math.max(0, Math.min(node.scrollHeight - node.clientHeight, node.scrollTop + delta));
+  }, []);
+
+  const applyZoomPct = kbrUseCallback((nextPct, point) => {
+    const pct = Math.max(10, Math.min(800, Math.round(Number(nextPct) || 100)));
+    dropOverlays();
+    pendingAnchorRef.current = captureAnchorAt(point?.y, point?.x);
+    setZoomMode('custom');
+    setZoomPct(pct);
+  }, [captureAnchorAt, dropOverlays]);
+
+  // 缩放到下一个/上一个档位：先记锚点再改状态，等重排后按比例还原。
+  const stepZoom = kbrUseCallback((direction) => {
+    const currentPct = pdfScaleToPct(scaleRef.current);
+    const next = nextZoomStep(currentPct, direction);
+    if (next === currentPct) return;
+    applyZoomPct(next);
+  }, [applyZoomPct]);
+
+  const setZoomPreset = kbrUseCallback((mode) => {
+    pendingAnchorRef.current = captureAnchorAt();
+    dropOverlays();
+    setZoomMode(mode);
+  }, [captureAnchorAt, dropOverlays]);
+
+  kbrUseEffect(() => {
+    if (!scrollMode) { pendingAnchorRef.current = null; return undefined; }
+    if (!stageRef.current) return undefined;
+    if (firstGeometry.current) { firstGeometry.current = false; return undefined; }
+    const raf = requestAnimationFrame(() => {
+      const node = stageRef.current;
+      if (!node) return;
+      const positions = measurePageTops();
+      const anchor = pendingAnchorRef.current;
+      pendingAnchorRef.current = null;
+      const target = anchor ? scrollTargetForAnchor(positions, anchor) : null;
+      if (!target) return;
+      node.scrollTop = target.top;
+      node.scrollLeft = target.left;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [scale, rotation, scrollMode, measurePageTops]);
 
   const goto = kbrUseCallback((next) => {
     const total = pageCount || 1;
@@ -643,25 +957,36 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     setSelection(null);
     setAnchor(null);
     try { window.getSelection()?.removeAllRanges(); } catch { /* ignore */ }
-    const node = stageRef.current;
-    if (!node) return;
-    if (!scrollMode) { node.scrollTop = 0; return; }
-    const el = node.querySelector?.('[data-page="' + target + '"]');
-    if (el) node.scrollTop = Math.max(0, el.offsetTop - 8);
-    else node.scrollTop = 0;
-  }, [pageCount, scrollMode]);
+    scrollToPage(target);
+  }, [pageCount, scrollToPage]);
 
   // 切到连续滚动时，先回到当前页；否则会从第 1 页开始。
   kbrUseEffect(() => {
     if (!scrollMode) return undefined;
-    const raf = requestAnimationFrame(() => {
-      const node = stageRef.current;
-      if (!node) return;
-      const el = node.querySelector?.('[data-page="' + pageRef.current + '"]');
-      if (el) node.scrollTop = Math.max(0, el.offsetTop - 8);
-    });
+    const raf = requestAnimationFrame(() => scrollToPage(pageRef.current));
     return () => cancelAnimationFrame(raf);
-  }, [scrollMode, pageCount]);
+  }, [scrollMode, pageCount, scrollToPage]);
+
+  // 续读/首次带页码打开时，等页 shell 和页码都就绪后再滚到目标页。
+  kbrUseEffect(() => {
+    if (!scrollMode || docState.status !== 'ready') return undefined;
+    const pending = pendingScrollPageRef.current;
+    if (!pending) return undefined;
+    pendingScrollPageRef.current = 0;
+    const raf = requestAnimationFrame(() => scrollToPage(pending));
+    return () => cancelAnimationFrame(raf);
+  }, [scrollMode, docState.status, pageCount, page, scrollToPage]);
+
+  // tab 参数里的页码变了（同一篇被再次打开/点引用跳页）：在组件内跳，
+  // 不再靠 ReaderBody 的 key 变化把整棵树卸载重建。
+  const initialPageRef = kbrUseRef(Number(initialPage) || 0);
+  kbrUseEffect(() => {
+    const next = Number(initialPage) || 0;
+    const previous = initialPageRef.current;
+    initialPageRef.current = next;
+    const jump = initialPageJump(previous, next, pageRef.current);
+    if (jump) goto(jump);
+  }, [initialPage, goto]);
 
   const onStageScroll = () => {
     // 只收起浮层，不动选区：拖选到边缘时浏览器会自动滚动，清掉选区会让
@@ -669,43 +994,121 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     if (anchor) setAnchor(null);
     if (activeAnnotId) { setActiveAnnotId(''); setAnnotAnchor(null); }
     if (!scrollMode) return;
+    if (scrollRafRef.current) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = 0;
+      const node = stageRef.current;
+      if (!node) return;
+      const positions = pageTopsRef.current.length ? pageTopsRef.current : measurePageTops();
+      const next = pageAtOffset(positions, node.scrollTop + 24);
+      if (next && next !== pageRef.current) setPage(next);
+    });
+  };
+
+  kbrUseEffect(() => () => {
+    if (scrollRafRef.current) cancelAnimationFrame(scrollRafRef.current);
+    scrollRafRef.current = 0;
+  }, []);
+
+  // Ctrl/Cmd + 滚轮缩放：必须用非 passive 的原生监听，否则 preventDefault 无效，
+  // 浏览器会把整个页面一起缩放。
+  kbrUseEffect(() => {
+    if (docState.status !== 'ready' || typeof window === 'undefined') return undefined;
+    const node = stageRef.current;
+    if (!node) return undefined;
+    const onWheel = (event) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      const rect = node.getBoundingClientRect();
+      const currentPct = pdfScaleToPct(scaleRef.current);
+      const next = nextZoomStep(currentPct, event.deltaY < 0 ? 1 : -1);
+      if (next === currentPct) return;
+      applyZoomPct(next, { y: event.clientY - rect.top, x: event.clientX - rect.left });
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, [docState.status, applyZoomPct]);
+
+  // 按住 Space 进入平移模式（Zotero / Acrobat 的习惯）：放大后横向滚动条难看懂时，
+  // 直接按住左键拖画布。
+  kbrUseEffect(() => {
+    if (docState.status !== 'ready' || typeof window === 'undefined') return undefined;
+    const isTyping = () => {
+      const el = document.activeElement;
+      const tag = String(el?.tagName || '').toLowerCase();
+      return tag === 'input' || tag === 'textarea' || Boolean(el?.isContentEditable);
+    };
+    const down = (event) => {
+      if (event.key !== ' ' && event.code !== 'Space') return;
+      if (isTyping()) return;
+      const root = rootRef.current;
+      const active = document.activeElement;
+      const owns = active === document.body || active === document.documentElement || (root && root.contains(active));
+      if (!owns) return;
+      if (!stageHoverRef.current && active !== document.body) return;
+      event.preventDefault();
+      spaceRef.current = true;
+      setSpaceHeld(true);
+    };
+    const up = (event) => {
+      if (event.key !== ' ' && event.code !== 'Space') return;
+      spaceRef.current = false;
+      setSpaceHeld(false);
+    };
+    const blur = () => {
+      spaceRef.current = false;
+      setSpaceHeld(false);
+      panRef.current = null;
+      setPanning(false);
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+    };
+  }, [docState.status]);
+
+  const onStageMouseDown = (event) => {
+    if (!spaceRef.current || event.button !== 0) return;
     const node = stageRef.current;
     if (!node) return;
-    const nodes = node.querySelectorAll?.('[data-page]') || [];
-    if (nodes.length === 0) return;
-    const top = node.getBoundingClientRect().top + 24;
-    let next = Number(nodes[0].getAttribute('data-page')) || 1;
-    for (const item of nodes) {
-      const rect = item.getBoundingClientRect();
-      if (rect.top <= top) next = Number(item.getAttribute('data-page')) || next;
-      else break;
-    }
-    if (next !== pageRef.current) setPage(next);
+    if (node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1) return;
+    event.preventDefault();
+    panRef.current = {
+      x: event.clientX,
+      y: event.clientY,
+      left: node.scrollLeft,
+      top: node.scrollTop,
+    };
+    setPanning(true);
   };
 
-  // ---------------------------------------------------------------- zoom
-  const dropOverlays = () => {
-    setSelection(null);
-    setAnchor(null);
-    setActiveAnnotId('');
-    setAnnotAnchor(null);
-    try { window.getSelection()?.removeAllRanges(); } catch { /* ignore */ }
-  };
-
-  const stepZoom = (direction) => {
-    dropOverlays();
-    const currentPct = pdfScaleToPct(scale);
-    if (direction > 0) {
-      const next = PDF_ZOOM_STEPS.find((value) => value > currentPct + 2) ?? PDF_ZOOM_STEPS[PDF_ZOOM_STEPS.length - 1];
-      setZoomMode('custom');
-      setZoomPct(next);
-    } else {
-      const lower = PDF_ZOOM_STEPS.filter((value) => value < currentPct - 2);
-      const next = lower.length ? lower[lower.length - 1] : PDF_ZOOM_STEPS[0];
-      setZoomMode('custom');
-      setZoomPct(next);
-    }
-  };
+  kbrUseEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const move = (event) => {
+      const pan = panRef.current;
+      if (!pan) return;
+      const node = stageRef.current;
+      if (!node) return;
+      event.preventDefault();
+      node.scrollLeft = pan.left - (event.clientX - pan.x);
+      node.scrollTop = pan.top - (event.clientY - pan.y);
+    };
+    const up = () => {
+      if (!panRef.current) return;
+      panRef.current = null;
+      setPanning(false);
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+    return () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+    };
+  }, []);
 
   // ---------------------------------------------------------------- find
   const textCache = docEntry?.entry?.textCache || null;
@@ -833,12 +1236,20 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     try { window.getSelection()?.removeAllRanges(); } catch { /* ignore */ }
   }, []);
 
-  const handleSelect = (payload) => {
+  const handleSelect = kbrUseCallback((payload) => {
     setActiveAnnotId('');
     setAnnotAnchor(null);
     setSelection(payload);
     setAnchor(payload.anchor);
-  };
+  }, []);
+
+  // 连续模式下每页都会拿到这几个回调；必须是稳定引用，否则 memo 失效。
+  const handleBlank = kbrUseCallback(() => {
+    setSelection(null);
+    setAnchor(null);
+    setActiveAnnotId('');
+    setAnnotAnchor(null);
+  }, []);
 
   const runAction = async (action) => {
     if (action === 'copy') {
@@ -956,11 +1367,11 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     else notify(t('loadError'));
   };
 
-  const openAnnotation = (item, at) => {
+  const openAnnotation = kbrUseCallback((item, at) => {
     if (!item) return;
     setActiveAnnotId(item.id);
     setAnnotAnchor(at || null);
-  };
+  }, []);
 
   const removeAnnotation = (annotId) => {
     Promise.resolve()
@@ -1075,16 +1486,25 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     if (mod) return;
     if (event.key === 'Escape') {
       if (activeAnnotId) { setActiveAnnotId(''); setAnnotAnchor(null); return; }
+      if (tocOpen) { setTocOpen(false); return; }
       if (bookmarksOpen) { setBookmarksOpen(false); return; }
+      if (thumbsOpen) { setThumbsOpen(false); return; }
+      if (relatedOpen) { setRelatedOpen(false); return; }
       if (findOpen) { setFindOpen(false); setFindText(''); return; }
       if (modal) { setModal(false); return; }
       clearSelection();
       return;
     }
+    if (scrollMode) {
+      // 连续滚动：方向键/翻页键滚 stage，而不是要求先点进画布抢焦点。
+      if (event.key === 'ArrowDown') { event.preventDefault(); scrollStageBy(0.16); return; }
+      if (event.key === 'ArrowUp') { event.preventDefault(); scrollStageBy(-0.16); return; }
+      if (event.key === 'PageDown') { event.preventDefault(); scrollStageBy(0.9); return; }
+      if (event.key === 'PageUp') { event.preventDefault(); scrollStageBy(-0.9); return; }
+    }
     if (event.key === 'ArrowLeft' && !scrollMode) { event.preventDefault(); goto(page - 1); return; }
     if (event.key === 'ArrowRight' && !scrollMode) { event.preventDefault(); goto(page + 1); return; }
     if (event.key === 'PageUp' || event.key === 'PageDown') {
-      if (scrollMode) return; // 连续模式交给浏览器原生滚动
       event.preventDefault();
       goto(page + (event.key === 'PageDown' ? 1 : -1));
       return;
@@ -1093,23 +1513,30 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     if (event.key === 'End') { event.preventDefault(); goto(pageCount || 1); return; }
     if (event.key === '+' || event.key === '=') { event.preventDefault(); stepZoom(1); return; }
     if (event.key === '-') { event.preventDefault(); stepZoom(-1); return; }
-    if (event.key === '0') { event.preventDefault(); dropOverlays(); setZoomMode('fit-width'); return; }
+    if (event.key === '0') { event.preventDefault(); setZoomPreset('fit-width'); return; }
     if (event.key === 'f') { event.preventDefault(); dropOverlays(); setFocusMode((value) => !value); return; }
     if (event.key === 'd') { event.preventDefault(); setDark((value) => !value); }
     if (event.key === 'b') { event.preventDefault(); toggleBookmarks(); }
   };
 
+  // 阅读器不再在 mousedown 时抢焦点（会打断拖选）。鼠标点进 PDF 后
+  // activeElement 通常是 body，所以键盘兜底放到 document 上：只有焦点在
+  // 阅读器内、或停在 body 时才接管，聊天输入框/正文编辑器不受影响。
+  keyRef.current = handleKeyDown;
   kbrUseEffect(() => {
     if (typeof document === 'undefined') return undefined;
     const onKey = (event) => {
-      if (!(event.ctrlKey || event.metaKey) || String(event.key).toLowerCase() !== 'f') return;
+      const target = event.target;
+      const tag = String(target?.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
       const root = rootRef.current;
-      if (!root) return;
-      const active = document.activeElement;
-      if (root.contains(active) || active === document.body) {
-        event.preventDefault();
-        setFindOpen(true);
-      }
+      if (!root || !root.isConnected) return;
+      if (root.contains(target)) return; // root 自己的 onKeyDown 已处理
+      // 阅读器不可见（别的 tab 在前台）时不抢键盘。
+      const rect = root.getBoundingClientRect();
+      if (rect.width < 10 || rect.height < 10) return;
+      const handler = keyRef.current;
+      if (typeof handler === 'function') handler(event);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -1131,10 +1558,17 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const drawerNotes = annotFilter === 'hl' ? [] : filteredNotes;
 
   const activeAnnot = annotations.find((item) => item.id === activeAnnotId) || null;
-  const pageAnnotations = kbrUseMemo(
-    () => annotations.filter((item) => Number(item.page) === Number(page)),
-    [annotations, page],
-  );
+  const annotationsByPage = kbrUseMemo(() => {
+    const map = new Map();
+    for (const item of annotations) {
+      const key = Number(item.page) || 0;
+      const list = map.get(key);
+      if (list) list.push(item);
+      else map.set(key, [item]);
+    }
+    return map;
+  }, [annotations]);
+  const pageAnnotations = annotationsByPage.get(Number(page)) || PDF_EMPTY_LIST;
 
   const view = !detail
     ? 'loading'
@@ -1211,7 +1645,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         height: dims.height,
         pageHeight: dims.pageHeight,
         dark,
-        annotations: annotations.filter((item) => Number(item.page) === pageNo),
+        annotations: annotationsByPage.get(pageNo) || PDF_EMPTY_LIST,
         findRects: pageNo === page ? findRects : null,
         activeFind: pageNo === page ? activeMatch : 0,
         markBbox: pageNo === page && selection?.page === page ? selection.bbox : null,
@@ -1221,12 +1655,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         onSelect: handleSelect,
         onAnnotClick: openAnnotation,
         onLink: goto,
-        onBlank: () => {
-          setSelection(null);
-          setAnchor(null);
-          setActiveAnnotId('');
-          setAnnotAnchor(null);
-        },
+        onBlank: handleBlank,
       });
     })
     : h(PdfPageView, {
@@ -1249,12 +1678,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
       onSelect: handleSelect,
       onAnnotClick: openAnnotation,
       onLink: goto,
-      onBlank: () => {
-        setSelection(null);
-        setAnchor(null);
-        setActiveAnnotId('');
-        setAnnotAnchor(null);
-      },
+      onBlank: handleBlank,
     });
 
   return h('div', {
@@ -1286,16 +1710,20 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
       onGoto: goto,
       onZoomIn: () => stepZoom(1),
       onZoomOut: () => stepZoom(-1),
-      onFitWidth: () => { dropOverlays(); setZoomMode('fit-width'); },
-      onFitPage: () => { dropOverlays(); setScrollMode(false); setZoomMode('fit-page'); },
+      onFitWidth: () => setZoomPreset('fit-width'),
+      onFitPage: () => { setZoomPreset('fit-page'); setScrollMode(false); },
       onToggleDark: () => setDark((value) => !value),
-      onRotate: () => { dropOverlays(); setRotation((value) => (value + 90) % 360); },
+      onRotate: () => {
+        pendingAnchorRef.current = captureAnchorAt();
+        dropOverlays();
+        setRotation((value) => (value + 90) % 360);
+      },
       onToggleScroll: () => {
         dropOverlays();
         const next = !scrollMode;
         setScrollMode(next);
-        if (next && zoomMode === 'fit-page') setZoomMode('fit-width');
-        if (!next && stageRef.current) stageRef.current.scrollTop = 0;
+        if (next && zoomMode === 'fit-page') setZoomPreset('fit-width');
+        if (!next && stageRef.current) { stageRef.current.scrollTop = 0; stageRef.current.scrollLeft = 0; }
       },
       onToggleFocus: () => { dropOverlays(); setFocusMode((value) => !value); },
       onToggleToc: openToc,
@@ -1339,10 +1767,15 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     h('div', { className: 'kbr-readwrap' },
       docState.status === 'ready'
         ? h('div', {
-          className: 'kbr-pdf-stage' + (scrollMode ? ' scroll' : '') + (focusMode ? ' focus' : ''),
+          className: 'kbr-pdf-stage' + (scrollMode ? ' scroll' : '')
+            + (focusMode ? ' focus' : '')
+            + (spaceHeld ? ' pan-ready' : '')
+            + (panning ? ' panning' : ''),
           ref: stageRef,
           onScroll: onStageScroll,
-          onMouseDown: () => { if (rootRef.current) rootRef.current.focus?.(); },
+          onMouseDown: onStageMouseDown,
+          onPointerEnter: () => { stageHoverRef.current = true; },
+          onPointerLeave: () => { stageHoverRef.current = false; },
           tabIndex: 0,
         }, stageContent)
         : h('div', { className: 'kbr-pdf-stage loading' },
@@ -1410,11 +1843,14 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
       onPin: pinCurrent,
       onClearCurrent: () => setCurrentTranslation(null),
     }),
-    h(BubbleColors, {
-      t, anchor, busy, mode: markMode, onMode: setMarkMode, onPick: addHighlight,
-    }),
-    h(BubbleMenu, {
-      t, anchor, count: selection ? Array.from(selection.text).length : 0, busy, onAction: runAction,
+    h(PdfSelectionBubble, {
+      t,
+      anchor,
+      busy,
+      mode: markMode,
+      onMode: setMarkMode,
+      onPick: addHighlight,
+      onAction: runAction,
     }),
     activeAnnot && annotAnchor
       ? h(PdfAnnotationPopover, {
@@ -1472,4 +1908,36 @@ function _pageLabelAtForTest(pageLabels, page) {
 
 function _resolvePageLabelForTest(raw, pageCount, pageLabels) {
   return resolvePageLabel(raw, pageCount, pageLabels);
+}
+
+function _initialPageJumpForTest(previousPage, nextPage, currentPage) {
+  return initialPageJump(previousPage, nextPage, currentPage);
+}
+
+function _nextZoomStepForTest(currentPct, direction) {
+  return nextZoomStep(currentPct, direction);
+}
+
+function _pageAtOffsetForTest(positions, y) {
+  return pageAtOffset(positions, y);
+}
+
+function _captureScrollAnchorForTest(positions, scrollTop, viewY, scrollLeft, viewX) {
+  return captureScrollAnchor(positions, scrollTop, viewY, scrollLeft, viewX);
+}
+
+function _scrollTargetForAnchorForTest(positions, anchor) {
+  return scrollTargetForAnchor(positions, anchor);
+}
+
+function _mergeReaderPrefsForTest(globalPrefs, localPrefs) {
+  return mergeReaderPrefs(globalPrefs, localPrefs);
+}
+
+function _readGlobalReaderPrefsForTest() {
+  return readGlobalReaderPrefs();
+}
+
+function _writeGlobalReaderPrefsForTest(prefs) {
+  return writeGlobalReaderPrefs(prefs);
 }
