@@ -171,6 +171,60 @@ async function main() {
   createZoteroFixture();
   fs.mkdirSync(kbPath, { recursive: true });
 
+  // ---- state.batch：一批只落盘一次（同步 / 异步 / 嵌套 / 无写入 / 抛错） ----
+  {
+    const batchDir = path.join(tmpRoot, 'data-batch');
+    const batchState = createState({ dataDir: batchDir, logger });
+    const originalFsync = fs.fsyncSync;
+    let fsyncs = 0;
+    fs.fsyncSync = (...args) => { fsyncs += 1; return originalFsync.apply(fs, args); };
+    try {
+      fsyncs = 0;
+      batchState.batch(() => {
+        batchState.markRead('p1');
+        batchState.markRead('p2');
+      });
+      assert.equal(fsyncs, 1, 'sync batch must flush exactly once');
+      assert.deepEqual(
+        JSON.parse(fs.readFileSync(path.join(batchDir, 'state.json'), 'utf8')).read,
+        ['p1', 'p2'],
+      );
+
+      fsyncs = 0;
+      await batchState.batch(async () => {
+        batchState.markRead('p3');
+        await sleep(5);
+        batchState.markRead('p4');
+      });
+      assert.equal(fsyncs, 1, 'async batch must flush exactly once after it settles');
+
+      fsyncs = 0;
+      batchState.batch(() => {
+        batchState.batch(() => batchState.markRead('p5'));
+        batchState.markRead('p6');
+      });
+      assert.equal(fsyncs, 1, 'nested batches must only flush at the outermost level');
+
+      fsyncs = 0;
+      batchState.batch(() => {});
+      assert.equal(fsyncs, 0, 'a batch without writes must not fsync');
+
+      fsyncs = 0;
+      assert.throws(() => batchState.batch(() => {
+        batchState.markRead('p7');
+        throw new Error('boom');
+      }), /boom/);
+      assert.equal(fsyncs, 1, 'a throwing batch must still persist writes before rethrowing');
+    } finally {
+      fs.fsyncSync = originalFsync;
+      batchState.flush();
+    }
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(path.join(batchDir, 'state.json'), 'utf8')).read,
+      ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'],
+    );
+  }
+
   // ---- scanZotero --------------------------------------------------------
   const scan = await scanZotero(zoteroDir);
   assert.equal(scan.found, true);
@@ -287,6 +341,26 @@ async function main() {
       path.resolve(zoteroDir, 'storage', 'PDFAAAA1', 'paper.pdf'));
     assert.deepEqual(symlinkState.listCollections().map((entry) => entry.id).sort(), ['zot-CHILDCOL', 'zot-ROOTCOLL']);
     symlinkState.flush();
+  }
+
+  // ---- 只勾父集合：子集合也要建出来，子集合论文归属不能丢 ----------------
+  {
+    const parentKb = path.join(tmpRoot, 'kb-parent');
+    const parentState = createState({ dataDir: path.join(tmpRoot, 'data-parent'), logger });
+    const parentSummary = await importFromZotero({
+      zoteroDir, kbPath: parentKb, state: parentState, logger,
+      options: { collectionKeys: ['ROOTCOLL'], pdfMode: 'copy', importAnnotations: false },
+    });
+    assert.equal(parentSummary.imported, 2, 'parent collection scope must include child collection papers');
+    assert.equal(parentSummary.collections, 2, 'child collection must be created when parent is selected');
+    const parentCollections = parentState.listCollections();
+    assert.deepEqual(parentCollections.map((entry) => entry.id).sort(), ['zot-CHILDCOL', 'zot-ROOTCOLL']);
+    assert.equal(parentCollections.find((entry) => entry.id === 'zot-CHILDCOL').parentId, 'zot-ROOTCOLL');
+    assert.equal(parentState.collectionCounts()['zot-ROOTCOLL'], 1);
+    assert.equal(parentState.collectionCounts()['zot-CHILDCOL'], 2);
+    assert.deepEqual(parentState.collectionsOfPaper('zot-AAAA1111').sort(), ['zot-CHILDCOL', 'zot-ROOTCOLL']);
+    assert.deepEqual(parentState.collectionsOfPaper('zot-BBBB2222'), ['zot-CHILDCOL']);
+    parentState.flush();
   }
 
   // ---- 重复导入：跳过笔记，只补「新增」的高亮 ----------------------------
