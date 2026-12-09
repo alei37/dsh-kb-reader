@@ -1,0 +1,473 @@
+/**
+ * Host-side smoke test — Node 原生 assert，无外部依赖，不碰真实库的写操作。
+ * 用临时 fixture 验证 kb 解析 / state / routes 信封 + 写回冲突检测。
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { isValidId, parseFrontmatter, parseTextPages } from '../lib/kb.js';
+import { createState } from '../lib/state.js';
+import { registerRoutes, parseWordBBox, ROUTE_PREFIX } from '../lib/routes.js';
+import {
+  bibKey, buildMatrix, firstAuthorName, reviewHealth, snowball, toBibtex, toCsv, toMarkdown,
+} from '../lib/review.js';
+import { createSearchIndex, splitPages, tokenize } from '../lib/search.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kbr-test-'));
+const kbPath = path.join(tmp, 'kb');
+const dataDir = path.join(tmp, 'data');
+const id = '2020-test-paper';
+
+function makeFixture() {
+  fs.mkdirSync(path.join(kbPath, 'topic', 'notes'), { recursive: true });
+  fs.mkdirSync(path.join(kbPath, '_raw', 'text'), { recursive: true });
+  fs.mkdirSync(path.join(kbPath, '_raw', 'figures', id), { recursive: true });
+  fs.mkdirSync(path.join(kbPath, 'topic', 'raw'), { recursive: true });
+  const note = `---
+id: ${id}
+title: A Test Paper
+authors: [Doe, Jane]
+year: 2020
+source: ../raw/${id}.pdf
+tags: [test, demo]
+summary: >-
+  A folded summary
+  over two lines.
+---
+
+# Notes
+
+Some body text.
+`;
+  fs.writeFileSync(path.join(kbPath, 'topic', 'notes', `${id}.md`), note, 'utf8');
+  fs.writeFileSync(path.join(kbPath, '_raw', 'text', `${id}.txt`),
+    // 正文里塞两行标题：outline 路由靠它验证「抽得出、页码对得上」
+    '=== [page 1] ===\nfirst page text\n1. Introduction\n2. Method\n'
+    + '=== [page 2] ===\n3. Results\nsecond page text\n', 'utf8');
+  fs.writeFileSync(path.join(kbPath, '_raw', 'figures', id, 'p01.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+  fs.writeFileSync(path.join(kbPath, 'topic', 'raw', `${id}.pdf`), '%PDF-1.4\n%%EOF\n', 'ascii');
+}
+
+function makeRes() {
+  const chunks = [];
+  return {
+    statusCode: 200,
+    headers: {},
+    writeHead(status, headers) { this.statusCode = status; Object.assign(this.headers, headers); },
+    setHeader(key, value) { this.headers[key] = value; },
+    end(body) { chunks.push(body === undefined ? '' : Buffer.from(body)); },
+    get body() { return Buffer.concat(chunks).toString('utf8'); },
+    get json() { return JSON.parse(this.body); },
+  };
+}
+
+function makeWebServer() {
+  const routes = [];
+  return {
+    routes,
+    register({ kind, path: prefix, handler }) {
+      const route = { kind, path: prefix, handler };
+      routes.push(route);
+      return () => { const i = routes.indexOf(route); if (i >= 0) routes.splice(i, 1); };
+    },
+  };
+}
+
+async function call(router, method, urlPath, body) {
+  const res = makeRes();
+  const headers = { host: 'localhost:3080', 'content-type': 'application/json' };
+  const req = body === undefined ? { method, url: urlPath, headers } : {
+    method, url: urlPath, headers,
+    async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body), 'utf8'); },
+  };
+  await router.handler(req, res);
+  return res;
+}
+
+async function main() {
+  makeFixture();
+
+  // -- kb parser ------------------------------------------------------------
+  assert.equal(isValidId(id), true);
+  assert.equal(isValidId('../escape'), false);
+  const parsed = parseFrontmatter(fs.readFileSync(path.join(kbPath, 'topic', 'notes', `${id}.md`), 'utf8'));
+  assert.equal(parsed.fields.id, id);
+  assert.deepEqual(parsed.fields.authors, ['Doe', 'Jane']);
+  // 真实笔记里 authors 常是 ["Crampin, S."] 这种"引号内含逗号"的流式数组，
+  // 按逗号裸切会把它拆成两条残片（曾影响 426/607 篇）。
+  const quoted = parseFrontmatter('---\nauthors: ["Crampin, S.", "Hess, H. H."]\n---\n');
+  assert.deepEqual(quoted.fields.authors, ['Crampin, S.', 'Hess, H. H.']);
+  const bare = parseFrontmatter("---\ntopic: [a, 'b, c', d]\n---\n");
+  assert.deepEqual(bare.fields.topic, ['a', 'b, c', 'd']);
+  assert.equal(parsed.fields.summary, 'A folded summary over two lines.');
+  const pages = parseTextPages('=== [page 1] ===\na\n=== [page 2] ===\nb\n');
+  assert.equal(pages.length, 2);
+  assert.equal(pages[1].page, 2);
+  assert.equal(pages[1].text, 'b');
+
+  // -- state ----------------------------------------------------------------
+  const state = createState({ dataDir, logger: console });
+  state.markRead(id);
+  state.addTranslation(id, 2, { text: 'hi', result: '你好' });
+  assert.equal(state.get().read.includes(id), true);
+  assert.equal(state.get().translations[id]['2'][0].result, '你好');
+  state.unmarkRead(id);
+  assert.equal(state.get().read.length, 0);
+
+  // -- routes ---------------------------------------------------------------
+  const webServer = makeWebServer();
+  const scanCache = { current: null, get() { return this.current; }, set(v) { this.current = v; }, clear() { this.current = null; } };
+  const ai = {
+    available: () => false,
+    modelLabel: () => null,
+    translate: async () => { throw new Error('no ai'); },
+    guide: async () => { throw new Error('no ai'); },
+  };
+  const dispose = registerRoutes({ webServer, service: { kbPath, state, ai, scanCache }, logger: console });
+  assert.equal(webServer.routes.length, 1);
+  assert.equal(webServer.routes[0].path, ROUTE_PREFIX);
+
+  const base = ROUTE_PREFIX;
+  // 词层几何：pdfinfo 报的 page 尺寸必须原样透传，写死 612 会算错占位比例。
+  const bboxXml = '<page width="485.100000" height="718.080000">'
+    + '<word xMin="46.000000" yMin="40.869000" xMax="53.000000" yMax="48.905000">第</word>'
+    + '</page>';
+  const geom = parseWordBBox(bboxXml, 718.08, 485.1);
+  assert.equal(geom.width, 485.1);
+  assert.equal(geom.height, 718.08);
+  assert.equal(geom.words.length, 1);
+  assert.equal(geom.words[0].text, '第');
+  assert.equal(parseWordBBox('<page></page>', null, null).width, 612); // 老 PDF 缺 page 属性时兜底
+
+  let res = await call(webServer.routes[0], 'GET', `${base}/health`);
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.paperCount, 1);
+
+  res = await call(webServer.routes[0], 'GET', `${base}/papers`);
+  assert.equal(res.json.data[0].id, id);
+
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}`);
+  assert.equal(res.json.data.pages.length, 2);
+  const noteMtime = res.json.data.paper.noteMtime;
+
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/figure?page=1`);
+  assert.ok(res.body.length > 0);
+
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/words?page=1`);
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.fallback, true); // fixture PDF 不是真 PDF → 降级
+
+  res = await call(webServer.routes[0], 'GET', `${base}/state`);
+  assert.equal(res.json.data.paperMtimes[id], noteMtime);
+
+  // 续读位置：写进去要能读回，非法值要拒掉。
+  res = await call(webServer.routes[0], 'POST', `${base}/state`, { op: 'setPage', id, page: 7 });
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.page, 7);
+  res = await call(webServer.routes[0], 'GET', `${base}/state`);
+  assert.equal(res.json.data.progress[id].page, 7);
+  res = await call(webServer.routes[0], 'POST', `${base}/state`, { op: 'setPage', id, page: 0 });
+  assert.equal(res.json.ok, false);
+  assert.equal(res.json.error.code, 'invalid_request');
+
+  res = await call(webServer.routes[0], 'POST', `${base}/state`, { op: 'markRead', id });
+  assert.equal(res.json.ok, true);
+
+  res = await call(webServer.routes[0], 'POST', `${base}/writeback`, {
+    id, page: 2, note: '结论需要核对', text: 'second page text', expectedMtime: noteMtime,
+  });
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.verifyHint, false);
+  const noteAfter = fs.readFileSync(path.join(kbPath, 'topic', 'notes', `${id}.md`), 'utf8');
+  assert.ok(noteAfter.includes('## AI 助读摘录'));
+  assert.ok(noteAfter.includes('[p2] 结论需要核对'));
+
+  res = await call(webServer.routes[0], 'POST', `${base}/writeback`, {
+    id, page: 2, note: 'stale write', text: 'x', expectedMtime: noteMtime,
+  });
+  assert.equal(res.json.ok, false);
+  assert.equal(res.json.error.code, 'note_changed');
+
+  // -- review: 矩阵 / 导出 / 雪球 -----------------------------------------
+  // 多行 flow 数组是真实笔记最常见的写法（589/623 篇），解析不出来就等于
+  // 把 related 这条边全丢了；这条断言盯的就是它。
+  const multiline = parseFrontmatter('---\nrelated: [a, b,\n          c]\ntags: [x]\n---\n');
+  assert.deepEqual(multiline.fields.related, ['a', 'b', 'c']);
+  const unterminated = parseFrontmatter('---\nrelated: [a, b\n---\n');
+  assert.deepEqual(unterminated.fields.related, ['a', 'b']);
+
+  const fakePapers = [
+    {
+      id: 'p1', title: 'Shear-wave splitting in Tibet', authors: ['Crampin, S.'], year: 2010,
+      journal: 'GJI', type: 'article', topic: ['splitting'], region: ['tibet'], method: ['mfast'],
+      dataType: ['local'], reliability: 'verified', interpretation: '原文自述',
+      depthRange: [0, 20], summary: 'delta t 0.2 s', related: ['p2'], read: true, hasPdf: true,
+      doi: '10.1/x',
+    },
+    {
+      id: 'p2', title: 'Pms splitting in Yunnan', authors: ['Sun, X.'], year: 2015,
+      journal: 'JGR', type: 'article', topic: ['splitting'], region: ['yunnan'], method: ['pms'],
+      dataType: ['receiver-function'], reliability: 'single-pass', interpretation: '本库推断',
+      depthRange: [0, 60], summary: 'crustal anisotropy', related: [], read: false, hasPdf: false,
+      doi: '',
+    },
+  ];
+
+  const matrix = buildMatrix(fakePapers, { columns: ['year', 'title', 'reliability'], filter: { topic: ['splitting'] } });
+  assert.equal(matrix.total, 2);
+  assert.deepEqual(matrix.columns, ['year', 'title', 'reliability']);
+  assert.equal(matrix.rows[0].year, '2015', 'matrix must sort newest first');
+  const md = toMarkdown(matrix);
+  assert.ok(md.startsWith('| 年份 | 标题 | 可靠性 |'));
+  assert.ok(md.includes('| 2015 |'));
+  const csv = toCsv(matrix);
+  assert.ok(csv.startsWith('\uFEFF'), 'csv needs BOM for Excel');
+  assert.ok(csv.includes('年份,标题,可靠性'));
+
+  const bib = toBibtex(fakePapers);
+  assert.ok(bib.includes('@article{crampin2010shear,'));
+  assert.ok(bib.includes('author = {Crampin, S.}'));
+  // 同年同姓两篇必须拿到不同 key，否则 BibTeX 直接报重复。
+  const dup = toBibtex([
+    { id: 'a', title: 'Alpha beta', authors: ['Li, A.'], year: 2020, type: 'article' },
+    { id: 'b', title: 'Alpha gamma', authors: ['Li, A.'], year: 2020, type: 'article' },
+  ]);
+  const bibKeys = [...dup.matchAll(/^@\w+\{([^,]+),/gm)].map((m) => m[1]);
+  assert.equal(new Set(bibKeys).size, 2, 'bibtex keys must be unique');
+
+  assert.equal(firstAuthorName(['Crampin, S.']), 'Crampin');
+  assert.equal(bibKey({ authors: ['Crampin, S.'], year: 2010, title: 'Shear waves' }), 'crampin2010shear');
+
+  const ball = snowball(fakePapers, 'p2');
+  assert.equal(ball.backward.length, 0);
+  assert.equal(ball.forward.length, 1, 'p1 relates to p2 -> forward edge');
+  assert.equal(ball.forward[0].id, 'p1');
+  assert.equal(snowball(fakePapers, 'nope'), null);
+
+  const health = reviewHealth(fakePapers);
+  assert.equal(health.total, 2);
+  assert.equal(health.byReliability.verified, 1);
+  assert.equal(health.unread, 1);
+
+  // -- search: 切词与分页 ----------------------------------------------------
+  assert.ok(tokenize('shear wave splitting').includes('splitting'));
+  assert.ok(tokenize('各向异性').includes('各向'), '中文按 2 字滑窗切词');
+  assert.ok(!tokenize('the of and').includes('the'), 'stopwords dropped');
+  const split = splitPages('=== [page 1] ===\nalpha\n=== [page 3] ===\nbeta\n');
+  assert.equal(split.length, 2);
+  assert.equal(split[1].page, 3);
+  const noMarkers = splitPages('just one blob\nof text');
+  assert.equal(noMarkers.length, 1);
+  assert.equal(noMarkers[0].page, 1);
+
+  const index = createSearchIndex({ kbPath });
+  const found = index.search('second page');
+  assert.equal(found.hits.length >= 1, true);
+  assert.equal(found.hits[0].id, id);
+  assert.equal(found.hits[0].page, 2);
+  assert.ok(found.hits[0].snippet.length > 0);
+
+  // -- review HTTP -----------------------------------------------------------
+  const row = webServer.routes[0];
+  res = await call(row, 'GET', base + '/review/columns');
+  assert.ok(Array.isArray(res.json.data.columns));
+  assert.ok(res.json.data.columns.some((column) => column.key === 'reliability'));
+
+  res = await call(row, 'GET', base + '/papers-search?q=' + encodeURIComponent('second page'));
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.hits[0].id, id);
+
+  res = await call(row, 'POST', base + '/review/matrix', {
+    columns: ['year', 'title', 'reliability'], format: 'markdown',
+  });
+  assert.equal(res.json.ok, true);
+  assert.ok(res.json.data.text.includes('| 年份 |'));
+
+  // 勾了论文就该只导出那几篇——否则面板上的勾选框是个谎话。
+  res = await call(row, 'POST', base + '/review/matrix', { format: 'csv', ids: [id] });
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.total, 1, 'ids must narrow the matrix');
+  res = await call(row, 'POST', base + '/review/matrix', { format: 'csv', ids: ['no-such-paper'] });
+  assert.equal(res.json.data.total, 0);
+
+  res = await call(row, 'POST', base + '/review/matrix', { format: 'bibtex' });
+  assert.equal(res.json.ok, true);
+  assert.ok(res.json.data.text.includes('@article{'));
+
+  res = await call(row, 'GET', base + '/review/health');
+  assert.equal(res.json.data.total, 1);
+
+  res = await call(row, 'GET', base + '/review/snowball/' + id);
+  assert.equal(res.json.ok, true);
+
+  // -- find / thumb / shelf HTTP --------------------------------------------------
+  // 整篇检索：这篇 fixture 的正文里有一行 'second page text'，搜得到。
+  res = await call(row, 'GET', base + '/papers/' + encodeURIComponent(id) + '/find?q=' + encodeURIComponent('second page'));
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.total, 1, 'find should hit the page that contains the phrase');
+  assert.equal(res.json.data.hits[0].page, 2, 'find should report the page number');
+  assert.ok(res.json.data.hits[0].snippet.includes('second page'), 'snippet should carry the matched text');
+
+  res = await call(row, 'GET', base + '/papers/' + encodeURIComponent(id) + '/find?q=' + encodeURIComponent('量子纠缠'));
+  assert.equal(res.json.data.total, 0, 'no match should be zero, not an error');
+
+  res = await call(row, 'GET', base + '/papers/' + encodeURIComponent(id) + '/find?q=');
+  assert.equal(res.json.data.total, 0, 'empty query should not throw');
+
+  res = await call(row, 'GET', base + '/papers/nope/find?q=x');
+  assert.equal(res.json.error.code, 'not_found');
+
+  // 缩略图：fixture 论文没有 PDF，必须优雅失败而不是 500。
+  res = await call(row, 'GET', base + '/papers/' + encodeURIComponent(id) + '/thumb?page=1');
+  assert.equal(res.json.error.code, 'not_found', 'thumb of a paper without PDF should fail cleanly');
+  res = await call(row, 'GET', base + '/papers/' + encodeURIComponent(id) + '/thumb?page=0');
+  assert.equal(res.json.error.code, 'invalid_request');
+
+  // 核心参考架：标上、取回、取消。
+  res = await call(row, 'POST', base + '/shelf', { paperId: id });
+  assert.equal(res.json.data.starred, true);
+  res = await call(row, 'GET', base + '/shelf');
+  assert.equal(res.json.data.total, 1);
+  assert.equal(res.json.data.shelf[0].paperId, id);
+  res = await call(row, 'POST', base + '/shelf', { paperId: id, starred: false });
+  assert.equal(res.json.data.starred, false);
+  res = await call(row, 'GET', base + '/shelf');
+  assert.equal(res.json.data.total, 0);
+  res = await call(row, 'POST', base + '/shelf', { paperId: 'nope' });
+  assert.equal(res.json.error.code, 'not_found');
+  // -- outline HTTP ----------------------------------------------------------
+  // 目录是「点标题跳到那页」的依据，所以除了抽得出，还要核对页码是不是落在
+  // 标题所在的那一页上（印刷目录页的页码和 PDF 页序常差一截，这里不能取错）。
+  res = await call(row, 'GET', base + '/papers/' + encodeURIComponent(id) + '/outline');
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.total, 3, 'outline 应该抽出 fixture 里的三行标题');
+  assert.deepEqual(res.json.data.outline.map((item) => item.title), ['Introduction', 'Method', 'Results']);
+  assert.deepEqual(res.json.data.outline.map((item) => item.page), [1, 1, 2]);
+  assert.ok(res.json.data.outline.every((item) => item.level === 1));
+
+  res = await call(row, 'GET', base + '/papers/' + encodeURIComponent(id) + '/outline');
+  assert.equal(res.headers['content-type'].includes('application/json'), true);
+
+  res = await call(row, 'GET', base + '/papers/nope/outline');
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.json.error.code, 'not_found');
+
+  // -- notes HTTP ------------------------------------------------------------
+  // 笔记进的是插件自己的 state.json，不碰库文件；增改删都要能往返。
+  res = await call(row, 'POST', base + '/notes', {
+    paperId: id, page: 2, quote: 'second page text', text: '这是我自己记的一句话', tags: ['检索'],
+  });
+  assert.equal(res.json.ok, true);
+  const noteId = res.json.data.id;
+  assert.ok(noteId, 'note id missing');
+  assert.equal(res.json.data.page, 2);
+
+  res = await call(row, 'GET', base + '/notes');
+  assert.equal(res.json.data.total, 1);
+  assert.equal(res.json.data.notes[0].id, noteId);
+
+  res = await call(row, 'GET', base + '/notes?paperId=' + encodeURIComponent(id));
+  assert.equal(res.json.data.total, 1);
+  res = await call(row, 'GET', base + '/notes?paperId=nope');
+  assert.equal(res.json.data.total, 0);
+
+  res = await call(row, 'GET', base + '/notes?q=' + encodeURIComponent('自己记的'));
+  assert.equal(res.json.data.total, 1);
+  res = await call(row, 'GET', base + '/notes?q=' + encodeURIComponent('不存在的词'));
+  assert.equal(res.json.data.total, 0);
+
+  res = await call(row, 'PATCH', base + '/notes', { id: noteId, text: '改过的一句话' });
+  assert.equal(res.json.ok, true);
+  assert.equal(res.json.data.text, '改过的一句话');
+
+  res = await call(row, 'PATCH', base + '/notes', { id: 'nope', text: 'x' });
+  assert.equal(res.json.error.code, 'not_found');
+
+  // 空笔记没有意义，存进去只会污染列表。
+  res = await call(row, 'POST', base + '/notes', { paperId: id, page: 1, text: '  ', quote: '' });
+  assert.equal(res.json.error.code, 'invalid_request');
+
+  res = await call(row, 'POST', base + '/notes', { paperId: 'nope', page: 1, text: 'x' });
+  assert.equal(res.json.error.code, 'not_found');
+
+  res = await call(row, 'DELETE', base + '/notes?id=' + encodeURIComponent(noteId));
+  assert.equal(res.json.data.deleted, true);
+  res = await call(row, 'GET', base + '/notes');
+  assert.equal(res.json.data.total, 0);
+
+  res = await call(row, 'DELETE', base + '/notes?id=nope');
+  assert.equal(res.json.error.code, 'not_found');
+
+  // DELETE 也必须带 JSON content-type：客户端一旦漏带，写闸门会先 415，
+  // 用户看到的是「删除失败」而不是「笔记不存在」，很难查。
+  {
+    const raw = makeRes();
+    await row.handler({
+      method: 'DELETE', url: base + '/notes?id=whatever',
+      headers: { host: 'localhost:3080' },
+    }, raw);
+    assert.equal(raw.statusCode, 415, 'write requests without JSON content-type must be rejected');
+  }
+
+  // -- annotations HTTP ------------------------------------------------------
+  // 标注 = 原文一句 + 颜色 + 可选评论。和笔记一样只写 state.json。
+  res = await call(row, 'POST', base + '/annotations', {
+    paperId: id, page: 2, quote: 'second page text', color: 'green', note: '这条别忘',
+  });
+  assert.equal(res.json.ok, true);
+  const annotId = res.json.data.id;
+  assert.ok(annotId, 'annotation id missing');
+  assert.equal(res.json.data.color, 'green');
+  assert.equal(res.json.data.page, 2);
+
+  // 同一页同一句重复高亮视为改色，而不是堆第二条。
+  res = await call(row, 'POST', base + '/annotations', {
+    paperId: id, page: 2, quote: 'second page text', color: 'red',
+  });
+  assert.equal(res.json.data.id, annotId, 're-highlighting the same quote must update it');
+  assert.equal(res.json.data.color, 'red');
+
+  res = await call(row, 'GET', base + '/annotations?paperId=' + encodeURIComponent(id));
+  assert.equal(res.json.data.total, 1);
+  assert.equal(res.json.data.annotations[0].color, 'red');
+  assert.equal(res.json.data.annotations[0].note, '这条别忘', 'colour change must not drop the comment');
+
+  res = await call(row, 'PATCH', base + '/annotations', { id: annotId, note: '改过的评论' });
+  assert.equal(res.json.data.note, '改过的评论');
+  res = await call(row, 'PATCH', base + '/annotations', { id: 'nope', note: 'x' });
+  assert.equal(res.json.error.code, 'not_found');
+
+  // 没有原文就不是标注：颜色块必须有个话可指。
+  res = await call(row, 'POST', base + '/annotations', { paperId: id, page: 1, quote: '   ' });
+  assert.equal(res.json.error.code, 'invalid_request');
+  res = await call(row, 'POST', base + '/annotations', { paperId: 'nope', page: 1, quote: 'x' });
+  assert.equal(res.json.error.code, 'not_found');
+
+  res = await call(row, 'GET', base + '/annotations');
+  assert.equal(res.json.data.total, 1);
+
+  res = await call(row, 'DELETE', base + '/annotations?id=' + encodeURIComponent(annotId));
+  assert.equal(res.json.data.deleted, true);
+  res = await call(row, 'GET', base + '/annotations');
+  assert.equal(res.json.data.total, 0);
+  res = await call(row, 'DELETE', base + '/annotations?id=nope');
+  assert.equal(res.json.error.code, 'not_found');
+
+  // 写作端点已删除：留着会让人以为还能让模型代笔。
+  res = await call(row, 'POST', base + '/review/outline', { topic: 'test', ids: [id] });
+  assert.equal(res.json.error.code, 'not_found');
+
+  dispose();
+
+  process.stdout.write('host smoke tests passed\n');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

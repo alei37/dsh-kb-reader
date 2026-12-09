@@ -1,0 +1,68 @@
+{
+  "name": "dsh-kb-reader",
+  "version": "0.2.0",
+  "license": "MIT",
+  "description": "在 DSH 原生右侧栏里阅读已有文献知识库（PDF/文本/图页），AI 带读、划词翻译、引用回原页、带页码写回笔记。",
+  "type": "module",
+  "main": "./index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "lib",
+    "locale",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "client.pdf.js",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "verify": "node scripts/verify-client.mjs",
+    "test": "node scripts/test-reader-v2.mjs && node scripts/test-host.mjs && node scripts/test-ai-parse.mjs",
+    "preview": "node scripts/preview.mjs",
+    "check": "node scripts/build-client.mjs && node scripts/verify-client.mjs && node scripts/render-smoke.mjs && npm test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-session"
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alei37/dsh-kb-reader.git"
+  },
+  "homepage": "https://github.com/alei37/dsh-kb-reader#readme",
+  "bugs": {
+    "url": "https://github.com/alei37/dsh-kb-reader/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "pdf",
+    "pdfjs",
+    "paper-reader",
+    "literature",
+    "zotero"
+  ]
+}

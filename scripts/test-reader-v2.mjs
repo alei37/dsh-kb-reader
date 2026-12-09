@@ -1,0 +1,175 @@
+// ===========================================================================
+// 41-pdf-engine 的纯函数单测：不启动浏览器，不依赖 PDF.js。
+//
+// 重点覆盖：
+// - 多词查询跨 text item（PDF 常把一行拆成很多段）；
+// - 英文整词边界（shear 不命中 shearwave）；
+// - 中文子串；
+// - 同行多矩形合并；
+// - 72dpi 左上坐标 ↔ CSS 的翻转。
+// ===========================================================================
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../src/client/parts/41-pdf-engine.js', import.meta.url), 'utf8');
+const context = vm.createContext({
+  console,
+  Map,
+  Set,
+  Number,
+  String,
+  Array,
+  Object,
+  Math,
+  JSON,
+  Promise,
+  setTimeout,
+  clearTimeout,
+  AbortController,
+});
+vm.runInContext(source, context, { filename: '41-pdf-engine.js' });
+const pageSource = readFileSync(new URL('../src/client/parts/42-pdf-page.js', import.meta.url), 'utf8');
+vm.runInContext(pageSource, context, { filename: '42-pdf-page.js' });
+const readerSource = readFileSync(new URL('../src/client/parts/43-reader-v2.js', import.meta.url), 'utf8');
+vm.runInContext(readerSource, context, { filename: '43-reader-v2.js' });
+const store = new Map();
+context.window = {
+  localStorage: {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+  },
+};
+const bookmarkSource = readFileSync(new URL('../src/client/parts/44-reader-bookmarks.js', import.meta.url), 'utf8');
+vm.runInContext(bookmarkSource, context, { filename: '44-reader-bookmarks.js' });
+
+const search = context._searchPdfItemsForTest;
+const merge = context._mergePdfRectsForTest;
+const toCss = context._pdfRectToCssForTest;
+const pageRotation = context._totalPageRotationForTest;
+const searchPaper = context._searchPdfPaperForTest;
+const safeUrl = context._safePdfExternalUrlForTest;
+const joinItems = context._joinTextItemsForTest;
+const pageLabelAt = context._pageLabelAtForTest;
+const resolvePageLabel = context._resolvePageLabelForTest;
+const readBookmarks = context.readBookmarks;
+const writeBookmarks = context.writeBookmarks;
+assert.equal(typeof search, 'function', 'search helper missing');
+assert.equal(typeof merge, 'function', 'merge helper missing');
+assert.equal(typeof toCss, 'function', 'coordinate helper missing');
+assert.equal(typeof pageRotation, 'function', 'rotation helper missing');
+assert.equal(typeof searchPaper, 'function', 'paper search helper missing');
+assert.equal(typeof safeUrl, 'function', 'safe URL helper missing');
+assert.equal(typeof joinItems, 'function', 'snippet join helper missing');
+assert.equal(typeof pageLabelAt, 'function', 'page label helper missing');
+assert.equal(typeof readBookmarks, 'function', 'bookmark reader missing');
+assert.equal(typeof writeBookmarks, 'function', 'bookmark writer missing');
+assert.equal(typeof resolvePageLabel, 'function', 'page label resolver missing');
+assert.equal(pageLabelAt(['i', 'ii', 'iii'], 2), 'ii');
+assert.equal(pageLabelAt(['i', '', 'iii'], 2), '2');
+assert.equal(resolvePageLabel('ii', 9, ['i', 'ii', 'iii']), 2);
+assert.equal(resolvePageLabel('4', 9, ['i', 'ii', 'iii']), 4);
+assert.equal(resolvePageLabel('nope', 9, ['i', 'ii', 'iii']), 0);
+
+writeBookmarks('p1', [
+  { page: 3, label: 'methods', createdAt: 2 },
+  { page: 1, label: '', createdAt: 1 },
+  { page: 3, label: 'duplicate', createdAt: 3 },
+  { page: 0, label: 'bad', createdAt: 4 },
+]);
+const bm = readBookmarks('p1');
+assert.equal(bm.length, 2);
+assert.equal(bm[0].page, 1);
+assert.equal(bm[0].label, '');
+assert.equal(bm[1].label, 'methods');
+assert.equal(readBookmarks('missing').length, 0);
+assert.equal(joinItems([{ str: 'FAST' }, { str: 'TRACK' }, { str: 'PAPER' }]), 'FAST TRACK PAPER');
+assert.equal(joinItems([{ str: '剪切' }, { str: '波' }]), '剪切波');
+assert.equal(joinItems([{ str: 'F' }, { str: 'A' }, { str: 'S' }, { str: 'T' }]), 'FAST');
+assert.equal(joinItems([{ str: 'FA S T' }, { str: 'T R A C K' }, { str: 'PA P E R' }]), 'FAST TRACK PAPER');
+assert.equal(joinItems([
+  { str: 'FAST', transform: [1, 0, 0, 1, 0, 0], width: 20 },
+  { str: 'TRACK', transform: [1, 0, 0, 1, 24, 0], width: 25 },
+]), 'FAST TRACK');
+assert.equal(joinItems([
+  { str: 'F', transform: [1, 0, 0, 1, 0, 0], width: 5 },
+  { str: 'A', transform: [1, 0, 0, 1, 5, 0], width: 5 },
+]), 'FA');
+assert.equal(safeUrl('https://example.com/x'), 'https://example.com/x');
+assert.equal(safeUrl('//example.com/x'), 'https://example.com/x');
+assert.equal(safeUrl('javascript:alert(1)'), '');
+assert.equal(safeUrl('data:text/html,x'), '');
+assert.equal(safeUrl('/relative'), '');
+assert.equal(pageRotation({ rotate: 90 }, 0), 90, 'intrinsic page rotation must be preserved');
+assert.equal(pageRotation({ rotate: 90 }, 90), 180, 'user rotation must add to intrinsic rotation');
+assert.equal(pageRotation({ rotate: 270 }, 180), 90, 'rotation must wrap at 360');
+
+const items = [
+  { str: 'Shear' },
+  { str: ' wave' },
+  { str: ' splitting' },
+  { str: ' above small earthquakes' },
+];
+
+assert.equal(search(items, 'shear wave splitting').length, 1, 'multi-word query should span items');
+assert.equal(search(items, 'shear wave splitting')[0].fromItem, 0);
+assert.equal(search(items, 'shear wave splitting')[0].toItem, 2);
+assert.equal(search([{ str: 'Shear-wave splitting' }], 'shear wave').length, 1, 'hyphen should be ignored as a separator');
+assert.equal(search([{ str: 'shearwave' }], 'shear').length, 0, 'whole-word English must not match inside a word');
+assert.equal(search([{ str: 'a shear wave' }], 'shear').length, 1, 'whole-word English must match a standalone word');
+assert.equal(search([{ str: '剪切波' }, { str: '分裂' }], '波分').length, 1, 'Chinese substring should match across items');
+assert.equal(search([{ str: 'nothing here' }], 'zzz').length, 0);
+
+const sameLine = merge([
+  { xMin: 10, yMin: 10, xMax: 20, yMax: 20 },
+  { xMin: 21, yMin: 10, xMax: 40, yMax: 20 },
+]);
+assert.equal(sameLine.length, 1, 'adjacent same-line rects should merge');
+assert.equal(sameLine[0].xMax, 40);
+const differentLine = merge([
+  { xMin: 10, yMin: 10, xMax: 20, yMax: 20 },
+  { xMin: 10, yMin: 30, xMax: 20, yMax: 40 },
+]);
+assert.equal(differentLine.length, 2, 'different-line rects must not merge');
+
+const viewport = {
+  convertToViewportPoint: (x, y) => [x * 2, y * 2],
+};
+const css = toCss(viewport, 100, { xMin: 10, yMin: 10, xMax: 20, yMax: 20 });
+assert.ok(css, 'coordinate conversion should return a box');
+assert.equal(css.left, 20);
+assert.equal(css.top, 160);
+assert.equal(css.width, 20);
+assert.equal(css.height, 20);
+
+// CropBox 的 yMin 不为 0 时，翻转基准应是 viewBox[3]，不是页高。
+const offsetViewport = {
+  viewBox: [0, 10, 100, 110],
+  convertToViewportPoint: (x, y) => [x, y],
+};
+const offsetCss = toCss(offsetViewport, 100, { xMin: 0, yMin: 10, xMax: 10, yMax: 20 });
+assert.equal(offsetCss.top, 90, 'CropBox y offset should use viewBox yMax');
+assert.equal(offsetCss.height, 10);
+
+// 整篇搜索：进度回调、跨页命中、abort。
+const fakePages = [1, 2, 3].map((page) => ({
+  getTextContent: async () => ({ items: [{ str: page === 2 ? 'nothing here' : 'shear wave' }] }),
+}));
+const fakeDoc = {
+  numPages: 3,
+  getPage: async (page) => fakePages[page - 1],
+};
+const progress = [];
+const paperResult = await searchPaper(fakeDoc, new Map(), 'shear wave', 100, (done, total) => progress.push([done, total]));
+assert.equal(paperResult.total, 2);
+assert.equal(paperResult.hits.map((hit) => hit.page).join(','), '1,3');
+assert.ok(progress.length >= 2, 'progress callback should fire');
+assert.equal(progress[progress.length - 1][1], 3, 'progress total should be page count');
+
+const ac = new AbortController();
+ac.abort();
+const aborted = await searchPaper(fakeDoc, new Map(), 'shear wave', 100, null, ac.signal);
+assert.equal(aborted.total, 0, 'aborted search should stop before scanning');
+
+console.log('reader v2 pure-function tests passed');

@@ -1,0 +1,130 @@
+/**
+ * scripts/test-thumbs.mjs — lib/thumbs.js 的独立测试。
+ *
+ * 跑法：node scripts/test-thumbs.mjs
+ *
+ * 缩略图这块最容易出的三件事：没 PDF 时炸请求、paperId 带 ../ 把路径拼穿出去、
+ * 页码越界时把末页当成功页渲出来。这三条各有断言盯着。
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createThumbnailer, dpiForWidth } from '../lib/thumbs.js';
+
+// 真样本：KB 里确定能渲染的一本（_inbox/ 下有几本坏 PDF，mutool 会报错，别用）。
+const SAMPLE_PDF = '/home/ljl/dsh/knowledge_base/03-software/splitlab/raw/software-splitlab-shear-wave-splitting-environment.pdf';
+const SAMPLE_ID = 'software-splitlab-shear-wave-splitting-environment';
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+// 缓存目录用临时目录，别把测试产物写进真实的插件数据目录。
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kb-thumbs-test-'));
+const thumb = createThumbnailer({ dataDir, logger: { warn() {}, info() {}, error() {} } });
+
+/** 读 PNG 的 IHDR，拿到真实像素宽高。 */
+function pngSize(file) {
+  const buf = fs.readFileSync(file);
+  assert.ok(buf.length >= 24, 'PNG 至少要有一个 IHDR 块');
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), buf };
+}
+
+function cleanup() {
+  fs.rmSync(dataDir, { recursive: true, force: true });
+}
+
+// ---- 缓存目录位置 ----
+assert.equal(thumb.cacheDir, path.join(dataDir, 'thumbs'));
+
+// ---- 没有 PDF 的论文：返回失败，不抛错 ----
+{
+  const result = await thumb.render({ id: 'no-pdf-paper', source: null }, 1);
+  assert.equal(result.ok, false, 'source 为 null 必须失败');
+  assert.equal(result.reason, 'no_pdf');
+  assert.ok(!fs.existsSync(path.join(dataDir, 'thumbs', 'no-pdf-paper')), '没有 PDF 不该建缓存目录');
+}
+
+// ---- 非法 paperId：一律拒掉（这个 id 要拼进文件系统路径） ----
+for (const badId of ['../evil', 'a/b', '..', '', '-leading-dash', '.hidden', 'sp ace', '中文']) {
+  const result = await thumb.render({ id: badId, source: SAMPLE_PDF }, 1);
+  assert.equal(result.ok, false, `paperId ${JSON.stringify(badId)} 必须被拒`);
+  assert.equal(result.reason, 'invalid_id');
+}
+// 确认没有文件被拼到缓存目录外面去。
+assert.ok(!fs.existsSync(path.join(path.dirname(dataDir), 'evil')), '不能写到缓存目录外面');
+
+// ---- 非法页码 ----
+{
+  for (const badPage of [0, -1, 1.5, NaN]) {
+    const result = await thumb.render({ id: SAMPLE_ID, source: SAMPLE_PDF }, badPage);
+    assert.equal(result.ok, false, `页码 ${badPage} 必须失败`);
+    assert.equal(result.reason, 'invalid_page');
+  }
+}
+
+// ---- PDF 路径不存在 ----
+{
+  const result = await thumb.render({ id: 'ghost', source: '/home/ljl/dsh/knowledge_base/__no_such__.pdf' }, 1);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'pdf_missing');
+}
+
+// ---- 真实 PDF 渲染第 1 页 ----
+const started = process.hrtime.bigint();
+const first = await thumb.render({ id: SAMPLE_ID, source: SAMPLE_PDF }, 1);
+const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+
+assert.equal(first.ok, true, '真实 PDF 必须渲染成功: ' + JSON.stringify(first));
+assert.ok(fs.existsSync(first.pngPath), 'pngPath 必须真实存在');
+assert.ok(first.pngPath.startsWith(path.join(dataDir, 'thumbs', SAMPLE_ID)), 'pngPath 必须在缓存目录里: ' + first.pngPath);
+
+const { width, height, buf } = pngSize(first.pngPath);
+assert.ok(buf.subarray(0, 8).equals(PNG_MAGIC), '必须是合法 PNG（magic bytes 89 50 4E 47）');
+assert.ok(first.bytes > 1024, `缩略图字节数应大于 1KB，实际 ${first.bytes}`);
+assert.equal(buf.length, first.bytes, 'bytes 应等于磁盘上的文件大小');
+assert.ok(width > 40 && width <= 400, `缩略图宽度应合理，实际 ${width}`);
+assert.ok(height > 40 && height <= 600, `缩略图高度应合理，实际 ${height}`);
+
+// ---- 第二次请求同一页：走缓存，路径不变 ----
+const second = await thumb.render({ id: SAMPLE_ID, source: SAMPLE_PDF }, 1);
+assert.equal(second.ok, true);
+assert.equal(second.pngPath, first.pngPath, '缓存命中应返回同一个路径');
+assert.equal(second.bytes, first.bytes);
+
+// ---- 超出实际页数：返回失败，而不是把末页当成功页 ----
+{
+  const result = await thumb.render({ id: SAMPLE_ID, source: SAMPLE_PDF }, 9999);
+  assert.equal(result.ok, false, '越界页码必须失败');
+  assert.equal(result.reason, 'page_out_of_range');
+  assert.ok(!fs.existsSync(path.join(dataDir, 'thumbs', SAMPLE_ID, 'p9999.png')), '越界页码不该留下缓存文件');
+}
+
+// ---- 同一页并发请求：只渲一次，结果一致 ----
+{
+  const paper = { id: 'concurrent-paper', source: SAMPLE_PDF };
+  const results = await Promise.all([
+    thumb.render(paper, 3),
+    thumb.render(paper, 3),
+    thumb.render(paper, 3),
+  ]);
+  for (const result of results) {
+    assert.equal(result.ok, true, '并发请求都要成功');
+    assert.equal(result.pngPath, results[0].pngPath, '并发请求应共享同一次渲染');
+  }
+  assert.ok(fs.existsSync(results[0].pngPath));
+  assert.ok(results[0].bytes > 1024);
+}
+
+// ---- dpi 换算：目标宽度越大 dpi 越高，但有上下限 ----
+assert.equal(dpiForWidth(96), 11);
+assert.equal(dpiForWidth(8), 10, 'dpi 下限 10');
+assert.equal(dpiForWidth(100000), 72, 'dpi 上限 72');
+
+console.log('thumbs tests passed');
+console.log(`  sample: ${first.pngPath}`);
+console.log(`  size:   ${width}x${height}px, ${first.bytes} bytes, ${elapsedMs.toFixed(1)}ms`);
+console.log(`  dpi:    ${dpiForWidth(96)} (width=96)`);
+
+cleanup();

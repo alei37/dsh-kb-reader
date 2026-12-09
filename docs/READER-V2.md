@@ -1,0 +1,259 @@
+# 论文阅读器 v2：从「页图 + 词框」到 PDF 原生阅读
+
+> 状态：**实现完成，真机验收 + code review 通过（2026-12-08 夜至 12-09 凌晨）**。本文保留设计、边界与验收口径；实现细节以代码为准。
+> 验收记录见文末第 10 节。
+
+## 0. 一句话
+
+把现在「150dpi 页图 + pdftotext 词框」的仿 PDF 阅读器，换成 **PDF.js 原生渲染**：
+任意缩放都清晰、划词就是 PDF 真文本、目录/链接/查找来自 PDF 本身、标注直接落在页面上。
+现有知识库、标注、笔记、检索、矩阵、带读卡片全部保留。
+
+## 1. 硬约束
+
+1. **不重启用户的 DSH**。Host 侧 `index.js` / `lib/**` 冻结，不新增 Host 路由；所有改动只发生在 Client bundle（`client.js` + 新增 `client.pdf.js` chunk）。
+   - Client 插件由 DSH 的 `@deepseek-ai/dsh-client-hmr` 监听 `client.js` 的 mtime/ctime/size；重建后已在打开的页面里自动换载。
+   - 新 chunk 通过 `require.async('./client.pdf.js')` 按当前 graph revision 加载，Host 的 `/plugins/<pkg>/<chunk>?rev=` 路由原生支持。
+2. **知识库只读**。PDF、`_raw/text`、`_raw/figures`、笔记 Markdown 都不写；标注/笔记/进度仍只写 `${DSH_HOME}/kb-reader/state.json`。
+3. **340px 侧栏可用**，400px 为主场景，620px 宽屏增强；浅色/深色都要能用。
+4. **保留旧页图模式作为 fallback**：PDF.js 不可用、PDF 损坏、老 Host 或缺 PDF 时自动退回 v1 阅读器，而不是白屏。
+5. **不引入网络依赖**：PDF.js 从当前 DSH 安装的 document-preview 构建中提取并随插件分发，离线可用。
+
+## 2. 现状诊断
+
+| # | 问题 | 影响 |
+|---|---|---|
+| 1 | 页面是 150dpi PNG，缩放靠 CSS 拉伸 | 200% 以上糊，400% 只是放大像素 |
+| 2 | 文本层来自 `pdftotext -bbox` 词框 | 双栏、扫描件、旋转页选词漂移；复制顺序可能乱 |
+| 3 | 目录是从文本页猜的小节标题 | 没有 PDF 原生 outline；层级和页码会错 |
+| 4 | 查找只搜当前页词框；全文只是按页列命中 | 命中高亮不精确，跨页跳转后不知道落在哪 |
+| 5 | 连续滚动把全部页图铺开，词层只装 ±1 页 | 200 页论文内存高、滚动卡、缩放后全部重排 |
+| 6 | 标注只有单矩形、只有高亮 | 跨行划线只框住首尾；不能下划线/删除线；页面上不能直接改评论 |
+| 7 | 没有键盘快捷键、fit page、旋转、夜间 PDF | 和 Zotero 的手感差一截 |
+| 8 | 阅读 tab 标题是 paper id；`multiple` 未开 | 打开第二篇会复用/覆盖，标签分不清 |
+
+## 3. 目标体验（Zotero parity）
+
+| 能力 | v1 | v2 |
+|---|---|---|
+| 页面渲染 | 150dpi `<img>` | PDF.js canvas，按 `devicePixelRatio × zoom` 重渲染 |
+| 文本层 | pdftotext 词框 | PDF.js `TextLayer`，真文本、真选区 |
+| 缩放 | 位图 CSS 拉伸 | 50–400% 重渲染；fit width / fit page |
+| 连续滚动 | 全页图 + 惰性图 | 虚拟化：只渲染可视页 ±1；shell 占位稳定滚动条 |
+| 目录 | 文本启发式 | PDF `getOutline()`，解析 dest → 页码；无 outline 时回退旧接口 |
+| 查找 | 当前页词框 / 全文按页 | 当前页原生文本命中高亮；整篇命中列页 + 跳转定位 |
+| 标注 | 单矩形高亮 | 多矩形（跨行）、highlight/underline/strikeout、页面内 popover 改色/评论/删除 |
+| 标注清单 | 底部抽屉 | 抽屉 + 类型/颜色/本页筛选，页码分组，复制/导出 |
+| 链接 | 无 | PDF Link 注释层：外链新开，内部 dest 跳页 |
+| 键盘 | 只有左右/± | ←/→、PgUp/PgDn、Home/End、+/-、0、Ctrl/Cmd+F、Esc、f、d |
+| 主题 | 跟随 DSH | 增加「夜间 PDF」反色，标注颜色不被反色 |
+| 多文档 | 一个阅读 tab | 每篇独立 tab + 标题；关闭后重开恢复 zoom/模式 |
+| 进度 | 页码 | 页码 + 百分比；连续滚动滚动反推当前页 |
+
+## 4. 架构
+
+```
+client.js（HMR entry，单 factory）
+├─ 10-shared          tokens / CSS / icons / i18n
+├─ 20-library         清单
+├─ 35-review          检索 / 矩阵
+├─ 36-notes           摘录与笔记
+├─ 40-reader.js       v1 页图阅读器（改名 LegacyReaderPanel，作 fallback）
+├─ 41-pdf-engine.js   PDF.js chunk 加载、文档缓存、坐标/目录/搜索/链接
+├─ 42-pdf-page.js     PdfPageView：canvas + textLayer + link/annotation/find overlay
+├─ 43-reader-v2.js    ReaderPanel 选择器 + PdfReaderPanel + 工具栏/舞台/popover
+└─ 90-app.js          两个右栏 tab 注册（阅读 tab 开 multiple）
+```
+
+### 4.1 PDF.js chunk
+
+- 来源：DSH 自带 `@deepseek-ai/dsh-client-ui-sidebar-documentpreview/lib/client.pdf.js`（PDF.js 6.3.289，Apache-2.0，内含 worker 与 cmaps）。
+- 提取为 `vendor/client.pdf.js`，只保留：
+  - PDF.js 主体 + 内嵌 worker；
+  - `globalThis.pdfjsLib = {...}`；
+  - `openPdf(bytes, signal, reportFailure)`（内嵌 worker、AbortSignal、失败上报）。
+- 增加 `exports.openPdf`；注册 id 改为 `dsh-kb-reader`、`chunk: 'client.pdf.js'`。
+- 构建时复制到包根 `client.pdf.js`；`package.json.files` 增加它。
+- 懒加载：第一次打开有 PDF 的论文才拉 6.8MB；加载后 `globalThis.pdfjsLib` 常驻。
+
+### 4.2 文档缓存
+
+- `acquireDoc(id)`：fetch `/papers/:id/pdf` → `Uint8Array` → `openPdf`；返回 `{document, dispose}`。
+- 模块级 LRU 2 篇；refcount 归零后延迟 60s dispose，切 tab/关 tab 再开不重新下载。
+- 失败：`AbortController` 清理，回退 v1 阅读器并提示。
+
+### 4.3 页面渲染
+
+`PdfPageView`：
+
+1. `doc.getPage(n)` → `getViewport({scale, rotation})`；shell 宽高 = viewport CSS 尺寸。
+2. canvas backing = viewport × `min(devicePixelRatio, 2)`，总像素上限 32M；超出则降 DPR，保证不崩。
+3. `page.render({canvasContext, viewport, transform:[dpr,0,0,dpr,0,0]})`，卸载/缩放时 `task.cancel()`。
+4. `new pdfjsLib.TextLayer({textContentSource: page.streamTextContent({includeMarkedContent:true}), container, viewport})`，容器 class `textLayer`，设置 `--total-scale-factor` / `--scale-round-x/y`。
+5. 链接层：`page.getAnnotations()` 里 `subtype==='Link'`，`viewport.convertToViewportRectangle` 定位；外链 `target=_blank`，内部 dest 解析页码后 `goto`。
+6. 标注/查找层在 canvas 与 textLayer 之间，`pointer-events:none`；文本层在上，保证划词不被挡。
+7. 点击命中：`mouseup` 若没有非折叠选区，命中检测页面内标注矩形 → 打开 popover；这样既能划词，也能点标注。
+
+连续模式：
+
+- 所有页先渲染 shell（尺寸来自 pageSizes 预扫描），`IntersectionObserver` rootMargin 200% 决定是否实例化 canvas/text。
+- 只渲染可视页 ±1；离开视口 3 页后卸载 canvas/text，保留 shell。
+- 滚动反推当前页用 `requestAnimationFrame` 节流；切换单页/连续不改下游页码逻辑。
+- 缩放时记录当前页相对滚动位置，重排后恢复。
+
+### 4.4 坐标
+
+- 对外 `bbox` 保持 v1 的 72dpi 左上角 `{xMin,yMin,xMax,yMax}`，新增 `rects:[...]`（跨行多矩形）与 `mark:'highlight'|'underline'|'strikeout'`。
+- 存储：`bbox` 整体塞进 Host 现有 `POST /annotations` 的 `bbox` 字段（Host 原样保存，无需改协议）。
+- 转换：
+  - PDF 坐标（左下原点）→ CSS：`viewport.convertToViewportPoint(x, pageHeight - y)`。
+  - CSS → PDF：`viewport.convertToPdfPoint(cssX, cssY)`，再翻回左上 `y = pageHeight - pdfY`。
+  - 旋转页：对矩形四角分别转换后取 min/max，0/90/180/270 都正确。
+- 选区：`Range.getClientRects()` → 每行一个矩形 → 扣掉页面左上 → 除 scale → 转 PDF 左上坐标；`quote = selection.toString()`。
+
+### 4.5 标注交互
+
+- 划词浮条：颜色行（黄/红/绿/蓝/紫）+ 类型切换（高亮/下划线/删除线）；点颜色即保存，不再二次确认。
+- 页面 popover：点已有标注 → 浮层显示引文、颜色、评论框、复制引用、删除；改色/改评论走现有 PATCH。
+- 底部抽屉：保留，增加「全部 / 标注 / 笔记 / 本页」与颜色筛选；按页分组；点击页码跳页；导出 Markdown 带类型。
+- 同一页同一句重复标注仍按 Host 语义视为改色；多矩形不参与判等。
+
+### 4.6 查找
+
+- 当前页：`page.getTextContent()` 拼文本，大小写不敏感匹配；命中矩形由 text item transform + viewport 计算；全部命中淡黄，当前命中橙色并 `scrollIntoView`。
+- 整篇：v2 有 PDF.js 文档时直接用客户端逐页 `getTextContent()` 扫描（并发 4，上限 100 页命中；实际按 `doc.numPages` 全扫），这样不依赖运行中 Host 是否已有 `/find` 路由；没有 PDF.js 文档时才回退 `GET /papers/:id/find`。
+- 点命中页 → `goto(page)`，并在该页用原生文本重新定位首个命中。
+- 客户端扫描同时记录 `hasText`，用于区分「全文没有匹配」与「这篇没有可检索文本」。
+- 结果里显示页码 + 片段 + 次数；无命中/无文本分别提示。
+
+### 4.7 目录 / 缩略图 / 链接
+
+- 目录：`doc.getOutline()` 递归展开，解析 `dest`（string → `getDestination`，ref → `getPageIndex`），输出 `{level,title,page}`；无 outline 时回退 `/papers/:id/outline`。当前节高亮。
+- 缩略图：v2 用 PDF.js 小 canvas 渲染（`PdfThumb`，可见项才画），不依赖 Host `/thumb`；加当前页高亮与「有标注」小圆点。v1 fallback 仍走 Host `/thumb`。
+- 链接：上面 4.3 第 5 条。
+
+### 4.8 多标签 / 状态
+
+- 阅读 tab 注册 `multiple: true`，每篇独立；`openPaper(id,page,title)` 把标题带进 tab params。
+- 去掉 `keepMounted`（避免多篇 PDF 常驻内存）；阅读偏好存 localStorage：
+  `{zoomMode, zoomPct, scrollMode, dark, rotation, focus}`，按 paper id 恢复。
+- 续读进度仍走 `/state` + localStorage 双写。
+
+## 5. 不做 / 边界
+
+- 不做 PDF 编辑、表单填写、签名、OCR、全文翻译重排、跨设备同步。
+- 不新增 Host 端点、不改 Host 数据模型、不写知识库。
+- 不做双页 spread（时间不够；连续滚动已覆盖主要场景）。
+- 不做自由手写/图片区域标注（v2 只做文本标注三种类型）。
+- 不在中间会话注入 DOM；`[pN]` 点击跳页仍受 DSH 渲染限制。
+
+## 6. 里程碑（目标时间，允许前后浮动）
+
+| 时间 | 交付 |
+|---|---|
+| 23:00–23:30 | 计划、基线、PDF.js chunk 提取与独立 harness 验证 |
+| 23:30–01:00 | `41-pdf-engine` + `42-pdf-page`：文档加载、canvas、TextLayer、坐标、链接 |
+| 01:00–02:30 | `43-reader-v2`：工具栏、单页/连续、缩放/fit、目录、缩略图、查找、键盘 |
+| 02:30–04:30 | 标注 v2：多矩形、三种类型、页面 popover、抽屉筛选、导出 |
+| 04:30–05:30 | 夜间 PDF、旋转、多标签、偏好、legacy fallback、加载/错误态 |
+| 05:30–07:00 | 单测、legacy smoke、真实 DSH headless E2E、修复 |
+| 07:00–08:00 | 340/400/620 浅色/深色视觉回归、文案/空态打磨 |
+| 08:00–09:00 | 全量检查、文档、交接说明 |
+
+## 7. 验收
+
+1. `npm run build`：`client.js` + `client.pdf.js` 生成，`node --check` 通过。
+2. `npm run check`：verify / legacy smoke / host tests 全绿。
+3. 新增 helper 单测：坐标转换（0/90/180/270）、多矩形、outline 解析、页文本查找。
+4. 真实 DSH（不重启）：
+   - 打开有 PDF 的论文 → canvas 出现、textLayer 有 span；
+   - 缩放 200% → canvas 像素尺寸变化，文字仍清晰；
+   - 划词 → 颜色 → 刷新后标注仍在；
+   - 目录/查找/缩略图/夜间/旋转/键盘可用；
+   - 关闭重开 → 恢复页码、zoom、模式；
+   - 两篇论文 → 两个 tab，标题正确；
+   - 340/400/620 宽、浅/深色截图无溢出。
+5. 失败路径：无 PDF → 摘要视图；PDF 坏 → legacy 页图 + 提示；chunk 加载失败 → legacy。
+
+## 8. 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| 6.8MB chunk 首次加载慢 | 懒加载 + 只在有 PDF 时；加载中 skeleton；缓存常驻 |
+| PDF.js API 与 DSH 版本漂移 | 固定提取版本 6.3.289；独立 harness 先验证；不依赖 DSH 运行时导出 |
+| CSP 拦 blob worker | document-preview 同款方案已在同页跑通；E2E 验证 |
+| 多标签内存 | 去掉 keepMounted、LRU 2、离屏卸载 canvas |
+| Host 冻结导致协议不够 | bbox 原样透传；所有新字段塞 bbox；不新增端点 |
+| 旧标注坐标不兼容 | 旧 bbox 与 v2 都是 72dpi 左上；统一转换函数兼容单矩形 |
+| 回归影响清单/矩阵 | 只改阅读 tab 注册与阅读器；运行全套 legacy 测试 |
+
+## 9. 交付物
+
+- `vendor/client.pdf.js`（构建输入）
+- `client.pdf.js`（构建产物，包根）
+- `src/client/parts/41-pdf-engine.js`、`42-pdf-page.js`、`43-reader-v2.js`
+- 改写的 `40-reader.js`（legacy 命名）、`90-app.js`、`10-shared.js`（icon/CSS/i18n）
+- `docs/READER-V2.md`、`README.md`、`THIRD_PARTY_NOTICES.md`
+- 真机 headless E2E 记录（见第 10 节；未额外提交依赖真实 token 的脚本）
+
+## 10. 验收记录（2026-12-08 夜，真实 DSH，不重启）
+
+### 10.1 构建 / 回归
+
+- `npm run build`：`client.js` 336,539 bytes；`client.pdf.js` 6,782,211 bytes。
+- `npm run verify`：passed。
+- `node scripts/render-smoke.mjs`：passed（测试环境没有 `require.async`，自动走 legacy；说明 v1 fallback 未回归）。
+- `npm run check`：build / verify / render-smoke / host smoke / AI parse 全绿。
+
+### 10.2 真机数据
+
+- DSH：`http://127.0.0.1:3081`，最新 token 由 `~/.dsh/web-url` 读取；headless Chrome 真实登录。
+- 样本文献：`2006-bianco-shear-wave-splitting-changes-associated-`（9 页，PDF 可用）。
+- 首屏：`.kbr-pdf-canvas` 1 个，`.kbr-pdf-text span` 146 个；页面宽 597px，舞台宽 629px，zoom 73%。
+- 缩放：点两次「放大」→ 125%，pageW 1020、canvasW 1019、scrollW 1040；「适应宽度」回 597。
+- 文字层：`Range` 选中 4 个 span（`setStartBefore` / `setEndAfter`）→ 浮条出现 → 点绿色 → 1 条标注、3 个矩形；刷新/重开后标注仍在。
+- 旋转 90°：页面 588×454，选区/标注仍落在文字上；再旋转回 0°。
+- 查找：本页 `Figure` → 1/1 处匹配；全文 `splitting` → 命中 8 页（p1–p8），点第二条跳到 p2，页内高亮 10 处。
+- 目录：PDF outline 2 条（ACKNOWLEDGMENTS / REFERENCES），点击跳到 p8 并自动收起。
+- 缩略图：9 个小 canvas 全部渲染（88×113），点 p3 跳页。
+- 连续滚动：9 页 shell 全铺，滚到 35% 当前页自动变 4；在第 8 页切连续会先滚到第 8 页。
+- 多标签：新标签页 → 文献阅读 → 第二篇，两个 tab 标题分别为两篇论文标题；第二篇独立加载。
+- 宽度：340 / 400 / 620px 下两行工具栏 `scrollWidth === clientWidth`；340px 下查找条、抽屉筛选条也不横向溢出。
+- 夜间：根/舞台/工具栏/页面背景均切换为深色；正文反色后可读。
+- 抽屉：全部/标注/笔记/本页 + 五色筛选；标注评论保存后 `GET /annotations` 能读到 note。
+- 控制台：只出现浏览器 `ResizeObserver loop completed with undelivered notifications`（已加 `scrollbar-gutter: stable` 与状态去重，仍偶发；非产品错误）；无 React/PDF.js 异常。
+
+### 10.3 运行中 Host 的兼容性
+
+- 运行中的 Host 是冻结版本：`/papers/:id/pdf`、`/annotations`、`/notes`、`/outline`、`/state` 可用；`/papers/:id/find` 与 `/papers/:id/thumb` 返回「未知路由」。
+- 因此 v2 刻意不依赖这两个路由：全文用 PDF.js 客户端扫描，缩略图用 PDF.js 小 canvas；已验证在冻结 Host 上完整可用。
+
+### 10.4 Code review（2026-12-09 凌晨）
+
+一轮逐文件 review 后修掉的高价值问题：
+
+1. **划词浮条真机失效**：上一轮清理未使用的 `markMode` 时把 `PdfPageView` 的解构也删了，`buildSelection` 里 `mark: markMode` 直接 ReferenceError。真实鼠标拖选有选区、但浮条不出现；已恢复 prop，并用 CDP 真实 mousePressed/mouseMoved/mouseReleased 复测浮条出现。
+2. **PDF 链接协议**：`PdfLinkLayer` 只允许 http(s)/mailto/tel/ftp，拦掉 `javascript:`/`data:` 与相对路径；`readPdfLinks` 侧也只收 http(s)。
+3. **页自身旋转 / CropBox**：PDF.js `getViewport` 默认 `rotation=page.rotate`，传 `0` 会抹掉页固有旋转；新增 `totalPageRotation(page,user)`，页面/缩略图/查找统一使用。坐标翻转的基准改用 `viewport.viewBox[3]`，兼容 yMin≠0 的 CropBox。
+4. **跨页选区**：连续模式下原判断用 `&&`，选区跨页时仍可能通过；改为整段 `commonAncestor` 与 focus 都在本页才接受，避免把两页文字记到一页 bbox。
+5. **切论文竞态**：annotation/note/translation 的旧请求晚到会覆盖新论文数据；加 `currentIdRef` 守卫；related 也加了。
+6. **离屏页内存**：之前 `visible=false` 只停止渲染但 canvas/text DOM 还在；现在离屏页只保留 shell + 页码占位，canvas/TextLayer/overlay 真正卸载，回到视口再挂。
+7. **搜索语义**：把 `-` 与空白一起归一化，`shear wave` 能命中 `Shear-wave`；新增纯函数单测覆盖英文整词、中文子串、跨 text item、同行矩形合并、CropBox 翻转、页旋转。
+8. **查找横向跳动**：`scrollIntoView({block:'center'})` 会连横向一起滚，100% 缩放下搜右侧命中会把页面标题推出左边；改为只垂直居中，仅当命中横向超出视口才动 `scrollLeft`。
+9. **快捷键抢占**：Ctrl/Cmd+D、Ctrl+Home 等会被阅读器当 `d`/`Home`；除 Ctrl/Cmd+F 外，带修饰键直接返回。
+10. **摘要视图筛选**：无 PDF 的摘要视图也渲染了标注筛选条，但数据没有走筛选；移除该视图的筛选条。
+11. **缓存/健壮性**：PDF 加载失败时归还 acquire 的 ref，避免条目永远 `refs>0`；页尺寸扫描加 promise 去重与失败重试；Markdown 导出对 authors 非数组做保护。
+12. **关闭浮层**：缩放/旋转/切换连续/适应时清掉选区与标注 popover，避免旧坐标浮层残留。
+13. **连续滚动预加载**：IntersectionObserver 的 root 改为 stage。用默认 viewport 时页面被 stage 的 `overflow:auto` 裁掉，rootMargin 不起作用，实测连续模式只剩当前 1 页 canvas；改后 9 页论文首屏预加载 3 页、滚动中 4 页，翻页不再每页闪 spinner。
+
+验证：`node scripts/test-reader-v2.mjs` 覆盖上述坐标/搜索/旋转；`npm run check` 全绿；真实 DSH 拖选浮条、340px 容器、夜间、缩略图、查找、多标签复测通过。
+
+### 10.5 全文搜索性能与结果可读性（2026-12-09 凌晨）
+
+- **每页 compact 文本只拼一次**：新增 `PDF_SEARCH_INDEX` WeakMap，按 items 数组缓存字符表/整词边界；同一页第二次搜索不再重建，全文反复搜同一篇明显省 CPU。缓存随 textCache 和 items 数组一起被 GC，不额外持有文档。
+- **扫描进度与取消**：`searchPdfPaper` 增加 `onProgress` 与 `AbortSignal`；FindBar 显示 `扫描 12/200 页`；关闭查找条会 abort，后台不再继续扫完整篇。1000 页文档每 4 页才 setState 一次，避免进度本身造成渲染风暴。
+- **结果片段空格**：PDF.js 会把标题拆成 `FA S T` / `T R A C K` 这种排版空格。新增 `normalizeSnippetText` 只合并「3 段以上、每段 1–2 个字母」的 token，再用字距/行高判断词间空格；标题现在显示 `FAST TRACK PAPER`，正文词间也不会粘在一起。
+- **当前页结果高亮**：全文结果行增加 `.on` 状态，跳到某页后对应行高亮，长列表里知道自己在哪一页。
+- **测试**：`scripts/test-reader-v2.mjs` 增加整篇搜索进度/跨页命中/abort、链接协议、片段空格（英文/中文/字距标题）、CropBox、页旋转断言。
+
+验证：`npm run check` 全绿；真机全文 `splitting` 显示 8 页命中、片段 `FAST TRACK PAPER ...`，扫描中可见进度。

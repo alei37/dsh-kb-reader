@@ -1,0 +1,3 @@
+- insert:
+    - id: kb-reader
+      name: 'dsh-kb-reader'
