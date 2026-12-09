@@ -284,6 +284,6 @@ Host 侧参考（本仓 `dsh-flowchart/index.js`）：`ctx.inject(['webServer'],
 
 ## 9. 待确认（进入实现前）
 
-- 插件名：**Lectero**（包名 `dsh-lectero`；开发目录仍叫 `dsh-kb-reader`）。
+- 插件名：**Lectero**（包名与开发目录都是 `dsh-lectero`）。
 - 文献库路径：暂定 `~/dsh/knowledge_base`，做成可配置项。
 - 翻译模型：用 DSH host 配置的 `llm` / `agentDefaultModel`（参考 `dsh-english-coach/lib/ai.js` 的取法）。
