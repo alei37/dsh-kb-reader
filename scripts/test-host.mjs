@@ -340,6 +340,122 @@ async function main() {
   assert.equal(res.json.data.total, 0);
   res = await call(row, 'POST', base + '/shelf', { paperId: 'nope' });
   assert.equal(res.json.error.code, 'not_found');
+
+  // -- collections HTTP ------------------------------------------------------
+  // 集合 = 只读知识库之上的一层私有归类：树 + 多对多，删集合不删文献。
+  res = await call(row, 'GET', base + '/collections');
+  assert.equal(res.json.ok, true);
+  assert.deepEqual(res.json.data.collections, []);
+  assert.deepEqual(res.json.data.items, {});
+
+  res = await call(row, 'POST', base + '/collections', { name: '构造地质' });
+  assert.equal(res.json.ok, true);
+  const rootCollection = res.json.data;
+  assert.ok(rootCollection.id, 'collection id missing');
+  assert.equal(rootCollection.name, '构造地质');
+  assert.equal(rootCollection.parentId, null);
+  assert.ok(rootCollection.createdAt > 0);
+
+  res = await call(row, 'POST', base + '/collections', { name: '青藏高原', parentId: rootCollection.id });
+  assert.equal(res.json.ok, true);
+  const childCollection = res.json.data;
+  assert.equal(childCollection.parentId, rootCollection.id);
+
+  // 空名和不存在父级都要挡住，别在树里塞空节点。
+  res = await call(row, 'POST', base + '/collections', { name: '   ' });
+  assert.equal(res.json.error.code, 'invalid_request');
+  res = await call(row, 'POST', base + '/collections', { name: '孤儿', parentId: 'no-such-collection' });
+  assert.equal(res.json.error.code, 'not_found');
+
+  res = await call(row, 'PATCH', base + '/collections', { id: childCollection.id, name: '青藏高原-东' });
+  assert.equal(res.json.data.name, '青藏高原-东');
+  res = await call(row, 'PATCH', base + '/collections', { id: rootCollection.id, name: '  ' });
+  assert.equal(res.json.error.code, 'invalid_request');
+  // 环：不能把父级移动到自己的子级下。
+  res = await call(row, 'PATCH', base + '/collections', { id: rootCollection.id, parentId: childCollection.id });
+  assert.equal(res.json.error.code, 'invalid_request');
+  assert.equal(res.json.error.message.includes('子集合'), true);
+  res = await call(row, 'PATCH', base + '/collections', { id: 'nope', name: 'x' });
+  assert.equal(res.json.error.code, 'not_found');
+
+  // 一篇论文可以同时属于多个集合；三种写法都要按语义生效。
+  res = await call(row, 'POST', base + '/collections/assign', {
+    paperId: id, collectionIds: [rootCollection.id, childCollection.id],
+  });
+  assert.equal(res.json.ok, true);
+  assert.deepEqual(res.json.data.collectionIds.sort(), [rootCollection.id, childCollection.id].sort());
+  res = await call(row, 'GET', base + '/collections');
+  assert.equal(res.json.data.counts[rootCollection.id], 1);
+  assert.equal(res.json.data.counts[childCollection.id], 1);
+  assert.equal(res.json.data.collections.length, 2, 'assign must not create collections');
+  assert.deepEqual(res.json.data.items[rootCollection.id], [id]);
+
+  // add / remove 是增量：前端勾选框用它，避免回传全量。
+  res = await call(row, 'POST', base + '/collections/assign', { paperId: id, remove: [rootCollection.id] });
+  assert.deepEqual(res.json.data.collectionIds, [childCollection.id]);
+  res = await call(row, 'POST', base + '/collections/assign', { paperId: id, add: [rootCollection.id] });
+  assert.deepEqual(res.json.data.collectionIds.sort(), [rootCollection.id, childCollection.id].sort());
+  res = await call(row, 'POST', base + '/collections/assign', { paperId: id, collectionIds: [] });
+  assert.deepEqual(res.json.data.collectionIds, []);
+  res = await call(row, 'GET', base + '/collections');
+  assert.deepEqual(res.json.data.items, {});
+
+  res = await call(row, 'POST', base + '/collections/assign', { paperId: 'nope', collectionIds: [] });
+  assert.equal(res.json.error.code, 'not_found');
+  res = await call(row, 'POST', base + '/collections/assign', { paperId: id, collectionIds: ['no-such-collection'] });
+  assert.equal(res.json.error.code, 'not_found');
+  res = await call(row, 'POST', base + '/collections/assign', { paperId: id, collectionIds: 'not-an-array' });
+  assert.equal(res.json.error.code, 'invalid_request');
+
+  // 删父集合要级联删子集合，但文献本体必须还在。
+  res = await call(row, 'POST', base + '/collections/assign', {
+    paperId: id, collectionIds: [childCollection.id],
+  });
+  assert.equal(res.json.ok, true);
+  res = await call(row, 'DELETE', base + '/collections?id=' + encodeURIComponent(rootCollection.id));
+  assert.equal(res.json.ok, true);
+  assert.deepEqual(res.json.data.deletedIds.sort(), [rootCollection.id, childCollection.id].sort());
+  res = await call(row, 'GET', base + '/collections');
+  assert.deepEqual(res.json.data.collections, []);
+  assert.deepEqual(res.json.data.items, {});
+  res = await call(row, 'GET', base + '/papers');
+  assert.equal(res.json.data.some((paper) => paper.id === id), true, 'deleting collections must not delete papers');
+  res = await call(row, 'DELETE', base + '/collections?id=nope');
+  assert.equal(res.json.error.code, 'not_found');
+
+  // -- 旧 state.json 向后兼容 ------------------------------------------------
+  // 旧文件里没有 collections/collectionItems 字段，加载后必须是空集合而不是崩。
+  const legacyDir = path.join(tmp, 'legacy-data');
+  fs.mkdirSync(legacyDir, { recursive: true });
+  fs.writeFileSync(path.join(legacyDir, 'state.json'), JSON.stringify({
+    read: [id], shelf: [{ paperId: id, addedAt: 1 }], notes: [], highlights: [], translations: {}, progress: {},
+  }), 'utf8');
+  const legacyState = createState({ dataDir: legacyDir, logger: console });
+  assert.deepEqual(legacyState.get().collections, [], 'legacy state must default collections to []');
+  assert.deepEqual(legacyState.get().collectionItems, {}, 'legacy state must default collectionItems to {}');
+  assert.equal(legacyState.get().read.includes(id), true);
+  const legacyCreated = legacyState.createCollection({ name: '旧库新集合' });
+  assert.ok(legacyCreated);
+  assert.equal(legacyState.assignPaperCollections(id, { collectionIds: [legacyCreated.id] }).collectionIds.length, 1);
+  const reloaded = createState({ dataDir: legacyDir, logger: console });
+  assert.equal(reloaded.get().collections.length, 1, 'collections must persist to state.json');
+  assert.equal(reloaded.get().collections[0].name, '旧库新集合');
+  assert.deepEqual(reloaded.get().collectionItems[legacyCreated.id], [id]);
+  // 脏数据：父级不存在时降级成根节点，而不是把整棵树渲染成孤儿。
+  fs.writeFileSync(path.join(legacyDir, 'state.json'), JSON.stringify({
+    collections: [
+      { id: 'c1', name: '正常', parentId: null },
+      { id: 'c2', name: '父级飞了', parentId: 'gone' },
+      { id: 'c1', name: '重复 id' },
+      null, { name: '' },
+    ],
+    collectionItems: { c1: [id, id, ''], missing: [id] },
+  }), 'utf8');
+  const sanitized = createState({ dataDir: legacyDir, logger: console });
+  assert.equal(sanitized.get().collections.length, 2);
+  assert.equal(sanitized.get().collections.find((item) => item.id === 'c2').parentId, null);
+  assert.deepEqual(sanitized.get().collectionItems, { c1: [id] });
+
   // -- outline HTTP ----------------------------------------------------------
   // 目录是「点标题跳到那页」的依据，所以除了抽得出，还要核对页码是不是落在
   // 标题所在的那一页上（印刷目录页的页码和 PDF 页序常差一截，这里不能取错）。

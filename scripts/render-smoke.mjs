@@ -369,15 +369,18 @@ const PAPERS = [
     id: 'p-new', title: '季风区地下水补给的同位素证据', authors: ['张伟', '李娜'], year: 2023,
     type: 'article', journal: '水文地质', tags: ['isotope', 'recharge'], topic: ['地下水'],
     hasPdf: true, figureCount: 6, read: false, textPages: 12, summary: '摘要 A', progressPage: 5,
+    notePath: 'topic/notes/p-new.md',
   },
   {
     id: 'p-old', title: 'Three-dimensional relocation of the Tengchong volcanic swarm',
     authors: ['Yang Li'], year: 2020, type: 'article', journal: 'GJI', tags: ['seismology'],
     hasPdf: false, figureCount: 0, read: true, textPages: 14, summary: '摘要 B',
+    notePath: 'region/notes/p-old.md',
   },
   {
     id: 'p-mid', title: '断层滑动速率与应力积累的关系', authors: ['王强'], year: 2021,
     type: 'article', journal: '地震学报', tags: [], hasPdf: true, figureCount: 3, read: false, textPages: 9,
+    notePath: 'topic/notes/p-mid.md',
   },
 ];
 
@@ -466,6 +469,32 @@ function makeFace() {
     // --- 本轮新增 ---
     listShelf: async () => ({ total: 1, shelf: [{ paperId: 'p-mid', label: '', addedAt: 5 }] }),
     toggleShelf: async (paperId, starred) => { calls.push(['toggleShelf', paperId, starred]); return { paperId, starred }; },
+    // --- 集合 ---
+    listCollections: async () => ({
+      collections: [
+        { id: 'c-geo', name: '构造地质', parentId: null, color: '', createdAt: 1 },
+        { id: 'c-tibet', name: '青藏高原深部', parentId: 'c-geo', color: '', createdAt: 2 },
+        { id: 'c-hydro', name: '水文', parentId: null, color: '', createdAt: 3 },
+      ],
+      items: { 'c-geo': ['p-new'], 'c-tibet': ['p-old'], 'c-hydro': [] },
+      counts: { 'c-geo': 1, 'c-tibet': 1, 'c-hydro': 0 },
+    }),
+    createCollection: async (payload) => {
+      calls.push(['createCollection', payload]);
+      return { id: 'c-new', name: payload.name, parentId: payload.parentId || null, color: '', createdAt: 9 };
+    },
+    updateCollection: async (id, patch) => {
+      calls.push(['updateCollection', id, patch]);
+      return { id, name: patch.name || '改过名', parentId: null, color: '', createdAt: 1 };
+    },
+    deleteCollection: async (id) => {
+      calls.push(['deleteCollection', id]);
+      return { id, deletedIds: [id] };
+    },
+    assignCollections: async (paperId, collectionIds) => {
+      calls.push(['assignCollections', paperId, collectionIds]);
+      return { paperId, collectionIds };
+    },
     findInPaper: async (id, q) => { calls.push(['findInPaper', id, q]); return { query: q, total: 2, hits: [
       { page: 1, count: 3, snippet: '……第一页里出现过的片段……' },
       { page: 2, count: 1, snippet: '……第二页里出现过的片段……' },
@@ -506,23 +535,166 @@ assert.ok(html.includes('kbr-badge-read'), 'reading progress badge missing');
 assert.ok(html.includes('读到 5 / 12'), 'progress text should show page 5 of 12');
 assert.ok(html.includes('读到 3 / 9'), 'state-based progress should be merged in as fallback');
 
-const filters = findByClass('kbr-filter');
-assert.equal(filters.length, 5, 'expected 5 filter chips');
-const readingFilter = filters[1];
-readingFilter.props.onClick();
+// 分类导航：智能视图 / 知识库文件夹树 / 我的集合 / 标签云。
+assert.ok(html.includes('kbr-nav'), 'category nav missing');
+assert.ok(html.includes('kbr-crumb'), 'breadcrumb missing');
+const navRow = (label) => findByClass('kbr-nav-row').find((node) => String(node.props.title || '') === label);
+const smartRows = findByClass('kbr-nav-row').filter((node) => (
+  ['全部文献', '正在阅读', '未读', '核心星标', '未分类'].includes(String(node.props.title || ''))
+));
+assert.equal(smartRows.length, 5, 'expected 5 smart views');
+assert.ok(html.includes('知识库文件夹'), 'folder section missing');
+assert.ok(html.includes('我的集合'), 'collections section missing');
+assert.ok(html.includes('构造地质'), 'collection name missing');
+assert.ok(navRow('topic'), 'folder tree should expose the topic directory');
+assert.ok(findByClass('kbr-tagbtn').length >= 1, 'tag cloud missing');
+
+// 智能视图过滤：在读 / 未读。
+navRow('正在阅读').props.onClick();
 html = await update();
-assert.ok(html.includes('kbr-filter on'), 'filter should be active');
+assert.ok(html.includes('kbr-nav-row on'), 'smart view should be active');
 assert.ok(html.includes('季风区地下水补给'), 'paper in progress should remain');
 assert.ok(html.includes('断层滑动速率'), 'state-based progress paper should also count as reading');
 assert.ok(!html.includes('Three-dimensional relocation'), 'finished paper should be filtered out');
 
-const unreadFilter = findByClass('kbr-filter')[2];
-unreadFilter.props.onClick();
+navRow('未读').props.onClick();
 html = await update();
 assert.ok(!html.includes('Three-dimensional relocation'), 'read paper should be filtered out');
 assert.ok(html.includes('季风区地下水补给'), 'unread paper should remain');
 
+// 自定义集合过滤：父集合和子集合各看各的。
+navRow('全部文献').props.onClick();
+await update();
+navRow('构造地质').props.onClick();
+html = await update();
+assert.ok(html.includes('季风区地下水补给'), 'collection member should be listed');
+assert.ok(!html.includes('Three-dimensional relocation'), 'non-member should be filtered out');
+navRow('青藏高原深部').props.onClick();
+html = await update();
+assert.ok(html.includes('Three-dimensional relocation'), 'child collection filter missing');
+assert.ok(!html.includes('季风区地下水补给'), 'child collection must not leak parent members');
+
+// 知识库文件夹过滤：按 notePath 的目录前缀。
+navRow('region').props.onClick();
+html = await update();
+assert.ok(html.includes('Three-dimensional relocation'), 'folder filter missing');
+assert.ok(!html.includes('季风区地下水补给'), 'other directory should be filtered out');
+
+// 标签云：多选 AND，再点一次取消。
+navRow('全部文献').props.onClick();
+await update();
+const tagButton = findByClass('kbr-tagbtn').find((node) => node.props.title === 'isotope');
+assert.ok(tagButton, 'tag cloud should list isotope');
+tagButton.props.onClick();
+html = await update();
+assert.ok(html.includes('季风区地下水补给'), 'tag filter should keep matching paper');
+assert.ok(!html.includes('Three-dimensional relocation'), 'tag filter should drop non-matching paper');
+assert.ok(findByClass('kbr-tagclear').length === 1, 'tag filter should expose a clear button');
+findByClass('kbr-tagclear')[0].props.onClick();
+html = await update();
+assert.ok(!findByClass('kbr-tagclear').length, 'clear button should remove the tag filter');
+
+// 排序：年份旧→新时 2020 排在 2023 前面。
+const sortSelect = hostNodes.find((node) => node.type === 'select' && node.props.className === 'kbr-sortsel');
+assert.ok(sortSelect, 'sort selector missing');
+sortSelect.props.onChange({ target: { value: 'yearAsc' } });
+html = await update();
+const rowOrder = () => findByClass('kbr-row').map((node) => String(node.props.title || '').split('\n')[0]);
+const titlesAsc = rowOrder();
+assert.ok(
+  titlesAsc.findIndex((title) => title.includes('Three-dimensional')) < titlesAsc.findIndex((title) => title.includes('季风区')),
+  'yearAsc sort broken');
+// 最近阅读：有 progressAt 的排前面（fake face 只给了 fallback 进度，退回年份排序也不应崩）。
+sortSelect.props.onChange({ target: { value: 'recent' } });
+html = await update();
+assert.ok(html.includes('季风区地下水补给'), 'recent sort should render rows');
+sortSelect.props.onChange({ target: { value: 'yearDesc' } });
+await update();
+
+// 分组开关：年 → 目录 → 无 → 年。
+assert.ok(findByClass('kbr-groupbtn')[0], 'group toggle missing');
+findByClass('kbr-groupbtn')[0].props.onClick();
+html = await update();
+assert.ok(html.includes('按目录'), 'group mode should switch to directories');
+assert.ok(html.includes('topic/notes'), 'directory groups missing');
+findByClass('kbr-groupbtn')[0].props.onClick();
+html = await update();
+assert.ok(html.includes('不分组'), 'group mode should switch to none');
+assert.equal(findByClass('kbr-group').length, 0, 'un-grouped list should not render group headers');
+findByClass('kbr-groupbtn')[0].props.onClick();
+html = await update();
+assert.ok(html.includes('按年份'), 'group mode should cycle back to years');
+
+// 行内「归类到集合」：弹出勾选框，勾一下就走 assign 接口。
+const collectBtn = findByClass('kbr-collectbtn')[0];
+assert.ok(collectBtn, 'row collect button missing');
+collectBtn.props.onClick({ stopPropagation() {} });
+html = await update();
+assert.ok(html.includes('kbr-assignrow'), 'assign checkbox list missing');
+const assignBoxes = hostNodes.filter((node) => node.type === 'input' && node.props.type === 'checkbox');
+assert.ok(assignBoxes.length >= 2, 'expected one checkbox per collection');
+assignBoxes[0].props.onChange();
+await new Promise((resolve) => setTimeout(resolve, 0));
+const assignCall = calls.filter((call) => call[0] === 'assignCollections').pop();
+assert.ok(assignCall, 'checkbox should call assignCollections');
+assert.equal(assignCall[1], 'p-new', 'assign should carry the row paper id');
+assert.ok(Array.isArray(assignCall[2]), 'assign should send the full collection id list');
+
+// 行内摘要预览：不打开 PDF 就能看摘要、作者、期刊和已关联集合。
+findByClass('kbr-collectbtn')[0].props.onClick({ stopPropagation() {} });
+await update();
+const previewBtn = findByClass('kbr-previewbtn')[0];
+assert.ok(previewBtn, 'row preview button missing');
+previewBtn.props.onClick({ stopPropagation() {} });
+html = await update();
+assert.ok(html.includes('摘要 A'), 'abstract preview missing');
+assert.ok(html.includes('张伟'), 'preview should show authors');
+assert.ok(html.includes('构造地质'), 'preview should show associated collections');
+previewBtn.props.onClick({ stopPropagation() {} });
+await update();
+
+// 集合的增删改：新建、重命名、删除（两步确认）。
+const newCollectionBtn = findByClass('kbr-nav-secact').find((node) => node.props['aria-label'] === '新建集合');
+assert.ok(newCollectionBtn, 'new-collection button missing');
+newCollectionBtn.props.onClick({ stopPropagation() {} });
+html = await update();
+const collectionInput = hostNodes.find((node) => node.type === 'input' && node.props.className === 'kbr-nav-input');
+assert.ok(collectionInput, 'new-collection input missing');
+collectionInput.props.onChange({ target: { value: '新课题' } });
+html = await update();
+hostNodes.find((node) => node.type === 'input' && node.props.className === 'kbr-nav-input')
+  .props.onKeyDown({ key: 'Enter', preventDefault() {} });
+await new Promise((resolve) => setTimeout(resolve, 0));
+html = await update();
+assert.ok(calls.some((call) => call[0] === 'createCollection'), 'new collection should reach the host');
+assert.ok(html.includes('新课题'), 'created collection should appear in the tree');
+
+const renameBtn = findByClass('kbr-nav-act').find((node) => node.props['aria-label'] === '重命名集合');
+assert.ok(renameBtn, 'rename button missing');
+renameBtn.props.onClick({ stopPropagation() {} });
+html = await update();
+hostNodes.find((node) => node.type === 'input' && node.props.className === 'kbr-nav-input')
+  .props.onChange({ target: { value: '改过名' } });
+hostNodes.find((node) => node.type === 'input' && node.props.className === 'kbr-nav-input')
+  .props.onKeyDown({ key: 'Enter', preventDefault() {} });
+await new Promise((resolve) => setTimeout(resolve, 0));
+html = await update();
+assert.ok(calls.some((call) => call[0] === 'updateCollection'), 'rename should reach the host');
+
+const collectionDeleteBtn = findByClass('kbr-nav-act').find((node) => node.props['aria-label'] === '删除集合');
+assert.ok(collectionDeleteBtn, 'delete button missing');
+collectionDeleteBtn.props.onClick({ stopPropagation() {} });
+html = await update();
+const collectionConfirmBtn = findByClass('kbr-nav-act').find((node) => node.props['aria-label'] === '删除集合');
+assert.ok(collectionConfirmBtn, 'delete confirmation missing');
+collectionConfirmBtn.props.onClick({ stopPropagation() {} });
+await new Promise((resolve) => setTimeout(resolve, 0));
+await update();
+assert.ok(calls.some((call) => call[0] === 'deleteCollection'), 'delete confirmation should reach the host');
+
 // 核心参考架：清单行上点一下星就标上，「核心」筛选只看这些。
+navRow('全部文献').props.onClick();
+await update();
 const starBtns = findByClass('kbr-starbtn');
 assert.ok(starBtns.length >= 1, 'star button missing from library row');
 const starredRows = findByClass('kbr-row').filter((node) => String(node.props.className || '').includes('starred'));

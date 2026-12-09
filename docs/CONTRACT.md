@@ -22,7 +22,7 @@
   - `kbPath` 默认：环境变量 `KB_READER_KB` → `~/dsh/knowledge_base`（存在时）→ `<homedir>/dsh/knowledge_base`。
   - `dataDir` 默认：`${DSH_HOME:-~/.dsh}/kb-reader`。
 - 库只读：`kbPath/index.md`（仅统计，不解析）、`kbPath/**/notes/*.md`（递归找笔记）、`kbPath/_raw/text/<id>.txt`、`kbPath/_raw/figures/<id>/pNN.png`、笔记 frontmatter `source:` 指向的 PDF。
-- 插件数据只写 `dataDir/state.json`（JSON，含 read / guideCache / translations / highlights）。
+- 插件数据只写 `dataDir/state.json`（JSON，含 read / guideCache / translations / highlights / notes / shelf / collections / collectionItems）。旧文件缺 `collections`/`collectionItems` 时按空数组/空对象加载，下次写入自动补齐。
 
 ## 2. Host HTTP API
 
@@ -48,6 +48,12 @@
 | GET | `/shelf` | `{total,shelf:[{paperId,label,addedAt}]}`：核心参考架（星标）。写综述时要分清「必须引的核心」和「读过了但用不上」，矩阵里的选区是临时的（刷新就没），所以核心参考单独存一份 |
 | POST | `/shelf` | body `{paperId,label?,starred?}` → `{paperId,starred,label}`。`starred:false` 表示取消；不传即「加上」（语义是开关）。论文不存在 404 |
 | DELETE | `/shelf?paperId=` | → `{paperId,deleted:true}`；不在架上 404 |
+| GET | `/collections` | `{collections:[{id,name,parentId,color,createdAt}],items:{[collectionId]:string[]},counts:{[collectionId]:number}}`：自定义集合（Zotero Collections）。collections 是树（parentId 指向上级，null 为根），items 是多对多映射（一篇论文可进多个集合），只存 `state.json` |
+| POST | `/collections` | body `{name,parentId?,color?}` → 新建的集合。`name` 去空白后为空 400；`parentId` 不存在 404；id 由 Host 生成（`c-<ts36>-<rand5>`），撞车自动换 |
+| PATCH | `/collections` | body `{id,name?,parentId?,color?}` → 更新后的集合。只改请求里出现的字段；`name` 空 400；`parentId` 不存在 404；把集合移到自己的后代下 400 `invalid_request`（环会在写之前拦下） |
+| DELETE | `/collections?id=` | → `{id,deletedIds:[...]}`。删除集合及其**子集合**，只删归类关系，不删任何文献；不存在 404 |
+| POST | `/collections/assign` | body `{paperId,collectionIds?,add?,remove?}` → `{paperId,collectionIds:[...]}`。`collectionIds` 为全量替换（前端勾选框用）；`add`/`remove` 为增量；三者至少给一个。论文不存在 404，引用不存在的集合 404，`collectionIds` 不是数组 400 |
+
 | GET | `/papers/:id/outline` | `{total,outline:[{level,title,page}]}`：从 `_raw/text` 逐页纯文本抽小节标题（编号层级 / 中文章节号 / 被拆开的全大写），上限 120 条；抽不出来返回空数组而不是报错 |
 | POST | `/translate` | body `{text,to?:'zh-CN'}` → `{translation}`；用宿主 `llm.stream` + `agentDefaultModel.currentSelection()`，参考 `dsh-english-coach/lib/ai.js` 的 `streamOnce` 消息构造；缺模型返回 503 `AI_UNAVAILABLE` |
 | POST | `/guide` | body `{id,force?:boolean}` → `{card:{what,method,findings,limits},generatedAt,fromCache}`；AI 只生成四段文字，提示词注入论文 title+summary+前 3 页文本（截断 3000 字）；`related` 由服务端从 frontmatter 直接附在响应顶层 `{related}`。生成结果写入 `state.guideCache`；`force=true` 重算 |
@@ -60,7 +66,7 @@
 | POST | `/notes` | body `{paperId,page,text,quote?,bbox?,tags?,id?}` → 单条笔记。`text` 与 `quote` 同时为空则 400 `invalid_request`；论文不存在 404。`id` 缺省生成 `n-<ts36>-<rand5>`。`text` 截 4000 字、`quote` 截 1200 字、`tags` 最多 12 个各 40 字 |
 | PATCH | `/notes` | body `{id,text?,tags?}` → 更新后的单条；不存在 404 `not_found`。只允许改 `text` 与 `tags`——引文与页码是锚，改了笔记就指向不到原文了 |
 | DELETE | `/notes?id=` | → `{id,deleted:true}`；不存在 404 |
-| GET | `/state` | `{read:string[],guideCache:{},translations:{},highlights:[],progress:{[id]:{page,at}},notes:[...],shelf:[{paperId,label,addedAt}],paperMtimes:{[id]:mtimeMs}}` |
+| GET | `/state` | `{read:string[],guideCache:{},translations:{},highlights:[],progress:{[id]:{page,at}},notes:[...],shelf:[{paperId,label,addedAt}],collections:[...],collectionItems:{[collectionId]:string[]},paperMtimes:{[id]:mtimeMs}}` |
 | POST | `/state` | body `{op, ...}`：`markRead`/`unmarkRead` `{id}`；`addTranslation` `{id,page,item:{text,result,at?}}`；`addHighlight` `{id,page,item:{text,bbox,at?}}`；`clearGuide` `{id}`；`setPage` `{id,page}` → `{id,page,at}`（页码必须是 ≥1 的整数，否则 400 `invalid_page`） |
 | POST | `/writeback` | body `{id,page,text,note,expectedMtime}` → `{mtime,snippet}`；重读笔记文件，`mtimeMs` 与 expectedMtime 不符则 409 `note_changed`（不覆盖）；仅追加 `## AI 助读摘录` 小节（无该小节则创建），每条格式 `- [pN] {note}（原文：{text 截 80 字}）`；含数字时在响应里带 `verifyHint:true` 提示回渲染页核对；**不改 frontmatter、不改核对表** |
 
@@ -95,7 +101,10 @@
 
 ## 5. Client 视觉与交互（必须覆盖）
 
-- 清单 tab：搜索框、筛选 chips（全部 / 在读 / 未读 / 有 PDF / 核心，各带计数）、今日一篇（未读优先 + 换一篇）、已读标记、点条目打开阅读 tab。
+- 清单 tab：搜索框 + 可折叠分类导航（智能视图：全部 / 在读 / 未读 / 核心 / 未分类，各带计数；知识库文件夹树按 `notePath` 自动生成、每层带计数；我的集合树可新建/重命名/删除；常用标签云多选 AND 过滤）；今日一篇（未读优先 + 换一篇）、已读标记、点条目打开阅读 tab。
+  - 窄侧栏（<520px）导航默认收起，顶部只留「分类」按钮 + 当前分类面包屑（选目录/集合后逐级显示）；宽侧栏默认展开，导航分两列。
+  - 列表头有排序（年份新→旧 / 年份旧→新 / 最近阅读 / 标题 A–Z / 第一作者）与分组开关（按年份 / 按目录 / 不分组）。
+  - 每行末尾还多两个小按钮：「归类到集合」（就地弹勾选框，一篇可勾多个集合）与「展开摘要」（不打开 PDF 即可看摘要、作者、期刊、已关联集合与可点标签）。
   - 每条右侧显示阅读进度徽标「读到 n / N」（`progressPage` ≥2 才显示），点行带着该页码打开阅读 tab，实现续读。
   - 列表分批渲染（每批 120 行），底部贴条「已显示 120 / 340 · 显示更多」。
 - 阅读 tab 底部两个抽屉：`标注与笔记`（本篇的标注 + 笔记，混排、按页排序、可改色可加评论可删，图标 `highlight`）与 `译文`（图标 `translate`）。两者共用 `.kbr-drawer` 样式，靠图标区分；测试里也按图标识别。

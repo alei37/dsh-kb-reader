@@ -84,6 +84,15 @@ function createKbrFace(ctx, t) {
     // --- 核心参考架（星标） ---
     listShelf: () => getJson(API_BASE + '/shelf'),
     toggleShelf: (paperId, starred) => post(API_BASE + '/shelf', { paperId, starred: starred === undefined ? undefined : Boolean(starred) }),
+    // --- 自定义集合（Zotero Collections） ---
+    // 集合归属只写 state.json：知识库本身仍然只读。
+    listCollections: () => getJson(API_BASE + '/collections'),
+    createCollection: (payload) => post(API_BASE + '/collections', payload || {}),
+    updateCollection: (id, patch) => requestJson(API_BASE + '/collections', {
+      method: 'PATCH', body: Object.assign({ id }, patch || {}),
+    }),
+    deleteCollection: (id) => requestJson(API_BASE + '/collections?id=' + encodeURIComponent(id), { method: 'DELETE' }),
+    assignCollections: (paperId, collectionIds) => post(API_BASE + '/collections/assign', { paperId, collectionIds }),
     listNotes: (params) => {
       const query = new URLSearchParams();
       if (params && params.paperId) query.set('paperId', params.paperId);

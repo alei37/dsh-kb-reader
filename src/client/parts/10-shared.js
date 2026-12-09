@@ -99,6 +99,22 @@ const MESSAGES = {
     unreadToast: '已标记未读', loadingPapers: '正在扫描知识库…', chars: ' 字',
     figureUnit: ' 图', pageUnit: ' 页', authorMore: ' 等',
     filterReading: '在读', readingAt: '读到 ', readingOf: ' / ', resumedHint: '继续上次进度',
+    // ——— 分类导航 / 集合 / 排序分组 ———
+    navCategory: '分类', navExpand: '展开分类', navCollapse: '收起分类', navTree: '知识库目录',
+    navAll: '全部文献', navReading: '正在阅读', navUnread: '未读', navStarred: '核心星标', navUncategorized: '未分类',
+    navFolders: '知识库文件夹', navCollections: '我的集合', navTags: '常用标签', navNoTags: '还没有标签',
+    navCollectionsEmpty: '还没有集合', navNoFolderMatch: '这个目录下没有笔记', navNoCollectionMatch: '这个集合还是空的',
+    crumbTags: '标签', papersUnit: ' 篇',
+    collectionNew: '新建集合', collectionNamePlaceholder: '集合名称', collectionRename: '重命名集合', collectionDelete: '删除集合',
+    collectionCreated: '已新建集合', collectionRenamed: '已重命名', collectionDeleted: '已删除集合',
+    collectionDeleteConfirm: '确认删除？', collectionHint: '把文献按课题/章节归档，一篇可进多个集合。',
+    assignTitle: '归类到集合', assignHint: '勾选要加入的集合（可多选）', assignedToast: '已更新归类',
+    rowCollect: '归类到集合', rowPreview: '展开摘要', rowCollapse: '收起摘要', noSummary: '这篇没有摘要',
+    rowCollections: '所在集合', noCollection: '未归类',
+    sortLabel: '排序', sortYearDesc: '年份新→旧', sortYearAsc: '年份旧→新', sortRecent: '最近阅读', sortTitle: '标题 A–Z', sortAuthor: '第一作者',
+    groupLabel: '分组', groupYear: '按年份', groupDir: '按目录', groupNone: '不分组', groupNoneDir: '无目录',
+    tagFilterClear: '清除标签筛选', tagFilterActive: '标签筛选',
+    uncategorizedHint: '还没归入任何集合的文献', folderRootHint: '按笔记所在目录自动生成',
     absTitle: '摘要与题录', noPdfHint: '本篇只有题录与摘要，没有 PDF 原文页；可以问 AI，或直接读左侧笔记。',
     noMatchHint: '换个关键词，或点「清除搜索」回到全部。',
 
@@ -195,6 +211,21 @@ const MESSAGES = {
     unreadToast: 'Marked as unread', loadingPapers: 'Scanning the knowledge base…', chars: ' chars',
     figureUnit: ' figs', pageUnit: ' pages', authorMore: ' et al.',
     filterReading: 'Reading', readingAt: 'p', readingOf: ' / ', resumedHint: 'Continue where you left off',
+    navCategory: 'Categories', navExpand: 'Show categories', navCollapse: 'Hide categories', navTree: 'Library folders',
+    navAll: 'All papers', navReading: 'Reading', navUnread: 'Unread', navStarred: 'Core references', navUncategorized: 'Unfiled',
+    navFolders: 'Library folders', navCollections: 'My collections', navTags: 'Top tags', navNoTags: 'No tags yet',
+    navCollectionsEmpty: 'No collections yet', navNoFolderMatch: 'No notes in this folder', navNoCollectionMatch: 'This collection is empty',
+    crumbTags: 'Tags', papersUnit: ' papers',
+    collectionNew: 'New collection', collectionNamePlaceholder: 'Collection name', collectionRename: 'Rename collection', collectionDelete: 'Delete collection',
+    collectionCreated: 'Collection created', collectionRenamed: 'Collection renamed', collectionDeleted: 'Collection deleted',
+    collectionDeleteConfirm: 'Delete?', collectionHint: 'Group papers by project or section; one paper can be in many collections.',
+    assignTitle: 'Collections', assignHint: 'Check the collections to add this paper to', assignedToast: 'Collections updated',
+    rowCollect: 'Add to collection', rowPreview: 'Show abstract', rowCollapse: 'Hide abstract', noSummary: 'No abstract for this paper',
+    rowCollections: 'In collections', noCollection: 'Unfiled',
+    sortLabel: 'Sort', sortYearDesc: 'Year new→old', sortYearAsc: 'Year old→new', sortRecent: 'Recently read', sortTitle: 'Title A–Z', sortAuthor: 'First author',
+    groupLabel: 'Group', groupYear: 'By year', groupDir: 'By folder', groupNone: 'No grouping', groupNoneDir: 'No folder',
+    tagFilterClear: 'Clear tag filter', tagFilterActive: 'Tags',
+    uncategorizedHint: 'Papers not filed into any collection', folderRootHint: 'Built automatically from each note path',
     absTitle: 'Abstract & metadata', noPdfHint: 'Only metadata and abstract are available for this paper — no PDF pages. Ask AI or read the note instead.',
     noMatchHint: 'Try another keyword, or clear the search to see everything.',
 
@@ -1142,6 +1173,200 @@ const CSS_CHUNKS = [`
 .kbr-modcard textarea:focus { outline: none; border-color: var(--kbr-accent); }
 .kbr-modfoot { display: flex; justify-content: flex-end; gap: 7px; }
 
+
+/* ---------- 文献分类导航（集合 / 文件夹 / 标签） ---------- */
+.kbr-lib { position: relative; }
+.kbr-lib-top { display: flex; align-items: center; gap: 5px; min-height: 24px; }
+.kbr-lib-navbtn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0 7px; border: 1px solid var(--kbr-line);
+  border-radius: 6px; background: var(--kbr-surface); color: var(--kbr-fg2);
+  font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap;
+}
+.kbr-lib-navbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-lib-navbtn.on { background: var(--kbr-accent-weak); color: var(--kbr-accent); border-color: transparent; }
+.kbr-lib-navbtn:focus-visible { outline: 2px solid var(--kbr-accent); outline-offset: 1px; }
+.kbr-lib-navbtn .kbr-ico { transition: transform .12s ease; }
+.kbr-lib-navbtn.on .kbr-chev { transform: rotate(180deg); }
+.kbr-crumb {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px;
+  font-size: 11px; color: var(--kbr-fg2); overflow: hidden; white-space: nowrap;
+}
+.kbr-crumb-item {
+  min-width: 0; max-width: 130px; overflow: hidden; text-overflow: ellipsis;
+  padding: 1px 3px; border-radius: 4px; cursor: pointer;
+}
+.kbr-crumb-item:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-crumb-cur { color: var(--kbr-fg); font-weight: 600; cursor: default; }
+.kbr-crumb-cur:hover { background: transparent; }
+.kbr-crumb-sep { flex: 0 0 auto; opacity: .45; }
+.kbr-crumb-n {
+  flex: 0 0 auto; margin-left: auto; padding-left: 6px;
+  font-size: 10.5px; color: var(--kbr-fg3); font-variant-numeric: tabular-nums;
+}
+.kbr-nav {
+  flex: 0 0 auto; margin: 0 8px 7px; padding: 4px;
+  border: 1px solid var(--kbr-line-soft); border-radius: 8px;
+  background: var(--kbr-sunken);
+  max-height: min(44vh, 340px); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.kbr-lib:not(.narrow) .kbr-nav {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 1px 8px; align-items: start;
+}
+.kbr-lib:not(.narrow) .kbr-nav-sec-tags { grid-column: 1 / -1; }
+.kbr-nav-sec { padding: 2px 0 3px; min-width: 0; }
+.kbr-nav-sechead {
+  display: flex; align-items: center; gap: 4px; min-height: 22px;
+  padding: 2px 6px; font-size: 10px; font-weight: 700; letter-spacing: .05em;
+  color: var(--kbr-fg3); text-transform: uppercase;
+}
+.kbr-nav-sechead .kbr-nav-secact { margin-left: auto; }
+.kbr-nav-secact {
+  width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 4px; background: transparent; color: var(--kbr-fg3);
+  cursor: pointer; padding: 0;
+}
+.kbr-nav-secact:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-nav-row {
+  display: flex; align-items: center; gap: 5px; width: 100%; min-height: 23px;
+  padding: 1px 6px; border: 0; border-radius: 5px; background: transparent;
+  color: var(--kbr-fg2); font: inherit; font-size: 11.8px; text-align: left;
+  cursor: pointer; transition: background .1s ease, color .1s ease;
+}
+.kbr-nav-row:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-nav-row.on { background: var(--kbr-accent-weak); color: var(--kbr-accent); font-weight: 620; }
+.kbr-nav-row:focus-visible { outline: 2px solid var(--kbr-accent); outline-offset: -2px; }
+.kbr-nav-row .kbr-ico { flex: 0 0 auto; opacity: .8; }
+.kbr-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbr-nav-count {
+  flex: 0 0 auto; font-size: 9.8px; color: var(--kbr-fg3);
+  font-variant-numeric: tabular-nums; opacity: .8;
+}
+.kbr-nav-twist {
+  flex: 0 0 auto; width: 13px; height: 13px; padding: 0; border: 0;
+  background: transparent; color: var(--kbr-fg3); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.kbr-nav-twist .kbr-ico { transition: transform .12s ease; }
+.kbr-nav-twist.open .kbr-ico { transform: rotate(90deg); }
+.kbr-nav-spacer { flex: 0 0 auto; width: 13px; }
+.kbr-nav-actions { display: none; align-items: center; gap: 1px; margin-left: 1px; flex: 0 0 auto; }
+.kbr-nav-row:hover .kbr-nav-actions,
+.kbr-nav-row.on .kbr-nav-actions,
+.kbr-nav-row:focus-within .kbr-nav-actions { display: inline-flex; }
+.kbr-nav-act {
+  width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; border: 0; border-radius: 4px; background: transparent;
+  color: var(--kbr-fg3); cursor: pointer;
+}
+.kbr-nav-act:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-nav-act.danger:hover { color: var(--kbr-danger); }
+.kbr-nav-inputrow { display: flex; gap: 3px; align-items: center; padding: 2px 4px; }
+.kbr-nav-input {
+  flex: 1; min-width: 0; height: 22px; padding: 0 5px;
+  border: 1px solid var(--kbr-accent); border-radius: 5px;
+  background: var(--kbr-surface); color: var(--kbr-fg); font: inherit; font-size: 11.5px;
+  outline: none;
+}
+.kbr-nav-confirm { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+.kbr-nav-tags { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px 4px 4px; }
+.kbr-tagbtn {
+  display: inline-flex; align-items: center; gap: 3px; height: 20px;
+  padding: 0 6px; border: 1px solid var(--kbr-line-soft); border-radius: 999px;
+  background: var(--kbr-surface); color: var(--kbr-fg2);
+  font: inherit; font-size: 10.2px; cursor: pointer; white-space: nowrap;
+}
+.kbr-tagbtn:hover { border-color: var(--kbr-line); color: var(--kbr-fg); }
+.kbr-tagbtn.on {
+  background: var(--kbr-accent-weak); color: var(--kbr-accent);
+  border-color: color-mix(in srgb, var(--kbr-accent) 36%, transparent);
+}
+.kbr-tagbtn .kbr-tag-n { opacity: .55; font-size: 9px; font-variant-numeric: tabular-nums; }
+.kbr-nav-empty { padding: 2px 8px 5px; font-size: 10.8px; color: var(--kbr-fg3); line-height: 1.5; }
+
+/* 列表头：排序 + 分组 + 标签清除 */
+.kbr-listbar { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; padding: 0 10px 6px; }
+.kbr-sortsel {
+  flex: 1; min-width: 0; height: 23px; padding: 0 2px;
+  border: 1px solid var(--kbr-line); border-radius: 6px;
+  background: var(--kbr-surface); color: var(--kbr-fg2); font: inherit; font-size: 10.8px;
+  cursor: pointer;
+}
+.kbr-sortsel:focus-visible { outline: 2px solid var(--kbr-accent); outline-offset: -1px; }
+.kbr-groupbtn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px;
+  height: 23px; padding: 0 6px; border: 1px solid var(--kbr-line);
+  border-radius: 6px; background: var(--kbr-surface); color: var(--kbr-fg2);
+  font: inherit; font-size: 10.8px; cursor: pointer; white-space: nowrap;
+}
+.kbr-groupbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-tagclear {
+  flex: 0 0 auto; height: 23px; max-width: 96px; padding: 0 6px;
+  border: 1px dashed color-mix(in srgb, var(--kbr-accent) 42%, var(--kbr-line));
+  border-radius: 6px; background: transparent; color: var(--kbr-accent);
+  font: inherit; font-size: 10.5px; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.kbr-tagclear:hover { background: var(--kbr-accent-weak); }
+
+/* 行内动作与展开区 */
+.kbr-row-wrap { display: flex; flex-direction: column; }
+.kbr-row-actbtn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; margin-top: 1px; padding: 0;
+  border: 0; border-radius: 5px; background: transparent;
+  color: var(--kbr-fg3); cursor: pointer; opacity: 0;
+  transition: opacity .12s ease, background .12s ease, color .12s ease;
+}
+.kbr-row:hover .kbr-row-actbtn,
+.kbr-row:focus-within .kbr-row-actbtn,
+.kbr-row-actbtn.on { opacity: 1; }
+.kbr-row-actbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-row-actbtn.on { color: var(--kbr-accent); }
+.kbr-row-actions { display: flex; align-items: center; gap: 1px; flex: 0 0 auto; }
+.kbr-row-detail {
+  margin: 0 8px 7px 16px; padding: 8px 10px;
+  border: 1px solid var(--kbr-line-soft); border-radius: 8px;
+  background: var(--kbr-sunken); display: flex; flex-direction: column; gap: 6px;
+}
+.kbr-detail-title { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--kbr-fg3); }
+.kbr-detail-text { font-size: 11.5px; line-height: 1.6; color: var(--kbr-fg2); white-space: pre-wrap; word-break: break-word; }
+.kbr-detail-meta { display: flex; flex-wrap: wrap; gap: 1px 8px; font-size: 10.8px; color: var(--kbr-fg3); }
+.kbr-detail-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.kbr-detail-chip {
+  font-size: 9.8px; line-height: 1.7; padding: 0 6px; border-radius: 999px;
+  background: var(--kbr-hover); color: var(--kbr-fg2); max-width: 150px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.kbr-detail-chip.accent { background: var(--kbr-accent-weak); color: var(--kbr-accent); }
+.kbr-assignlist { display: flex; flex-direction: column; gap: 1px; max-height: 168px; overflow-y: auto; }
+.kbr-assignrow {
+  display: flex; align-items: center; gap: 6px; padding: 2px 4px;
+  border-radius: 5px; font-size: 11.8px; color: var(--kbr-fg2); cursor: pointer;
+}
+.kbr-assignrow:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-assignrow input { margin: 0; accent-color: var(--kbr-accent); }
+.kbr-assignrow .kbr-assign-count { margin-left: auto; font-size: 9.6px; color: var(--kbr-fg3); }
+.kbr-assignnew { display: flex; gap: 4px; align-items: center; padding-top: 2px; }
+.kbr-assignnew .kbr-input { height: 24px; font-size: 11.5px; }
+.kbr-row-tagbtn {
+  border: 0; padding: 0; margin: 0; background: transparent; color: inherit;
+  font: inherit; cursor: pointer; border-radius: 4px;
+}
+.kbr-row-tagbtn:hover { background: var(--kbr-accent-weak); color: var(--kbr-accent); }
+
+/* 窄侧栏导航顺序：先智能视图/集合/标签，文件夹树放最后（它最长）。 */
+.kbr-lib.narrow .kbr-nav { display: flex; flex-direction: column; }
+.kbr-lib.narrow .kbr-nav-sec-smart { order: 1; }
+.kbr-lib.narrow .kbr-nav-sec-collections { order: 2; }
+.kbr-lib.narrow .kbr-nav-sec-tags { order: 3; }
+.kbr-lib.narrow .kbr-nav-sec-folders { order: 4; }
+.kbr-lib.narrow .kbr-crumb-item { max-width: 92px; }
+.kbr-lib.narrow .kbr-listbar { padding-left: 8px; padding-right: 8px; }
+.kbr-lib.narrow .kbr-sortsel { font-size: 10.5px; }
+
 @media (prefers-reduced-motion: reduce) {
   .kbr-root * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
@@ -1513,6 +1738,10 @@ const ICON_PATHS = {
   rotate: 'M20 12a8 8 0 1 1-2.35-5.65|M20.4 3.6v5h-5',
   bookmark: 'M6 4.5h12v15l-6-4-6 4z',
   more: 'M6 12h.01|M12 12h.01|M18 12h.01',
+  folder: 'M3.4 6.6h6.2l1.8 2.2h9.2v9.4H3.4z',
+  folderPlus: 'M3.4 6.6h6.2l1.8 2.2h9.2v9.4H3.4z|M12 12.1v4.6|M9.7 14.4h4.6',
+  funnel: 'M4.2 5.4h15.6l-6.1 7v5.4l-3.4 1.8v-7.2z',
+  collection: 'M3.6 6.4h6l1.7 2.1h9.1v9.9H3.6z|M7.4 12.3h6.2|M7.4 15.2h4.2',
   moon: 'M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8 8.6 8.6 0 1 0 20.2 14.6z',
   sun: 'M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z|M12 2.6v2|M12 19.4v2|M4.6 12h-2|M21.4 12h-2|M6.3 6.3l1.4 1.4|M16.3 16.3l1.4 1.4|M17.7 6.3l-1.4 1.4|M7.7 16.3l-1.4 1.4',
   underline: 'M7 4.5v6a5 5 0 0 0 10 0v-6|M5.5 20h13',

@@ -18,7 +18,7 @@
  *   parts/44-reader-bookmarks.js
  *   parts/90-app.js
  *
- * Built at 2026-12-09T10:46:14.671Z
+ * Built at 2026-12-09T11:55:27.278Z
  */
 
 window.__ModuleLoader__.load({
@@ -130,6 +130,22 @@ const MESSAGES = {
     unreadToast: '已标记未读', loadingPapers: '正在扫描知识库…', chars: ' 字',
     figureUnit: ' 图', pageUnit: ' 页', authorMore: ' 等',
     filterReading: '在读', readingAt: '读到 ', readingOf: ' / ', resumedHint: '继续上次进度',
+    // ——— 分类导航 / 集合 / 排序分组 ———
+    navCategory: '分类', navExpand: '展开分类', navCollapse: '收起分类', navTree: '知识库目录',
+    navAll: '全部文献', navReading: '正在阅读', navUnread: '未读', navStarred: '核心星标', navUncategorized: '未分类',
+    navFolders: '知识库文件夹', navCollections: '我的集合', navTags: '常用标签', navNoTags: '还没有标签',
+    navCollectionsEmpty: '还没有集合', navNoFolderMatch: '这个目录下没有笔记', navNoCollectionMatch: '这个集合还是空的',
+    crumbTags: '标签', papersUnit: ' 篇',
+    collectionNew: '新建集合', collectionNamePlaceholder: '集合名称', collectionRename: '重命名集合', collectionDelete: '删除集合',
+    collectionCreated: '已新建集合', collectionRenamed: '已重命名', collectionDeleted: '已删除集合',
+    collectionDeleteConfirm: '确认删除？', collectionHint: '把文献按课题/章节归档，一篇可进多个集合。',
+    assignTitle: '归类到集合', assignHint: '勾选要加入的集合（可多选）', assignedToast: '已更新归类',
+    rowCollect: '归类到集合', rowPreview: '展开摘要', rowCollapse: '收起摘要', noSummary: '这篇没有摘要',
+    rowCollections: '所在集合', noCollection: '未归类',
+    sortLabel: '排序', sortYearDesc: '年份新→旧', sortYearAsc: '年份旧→新', sortRecent: '最近阅读', sortTitle: '标题 A–Z', sortAuthor: '第一作者',
+    groupLabel: '分组', groupYear: '按年份', groupDir: '按目录', groupNone: '不分组', groupNoneDir: '无目录',
+    tagFilterClear: '清除标签筛选', tagFilterActive: '标签筛选',
+    uncategorizedHint: '还没归入任何集合的文献', folderRootHint: '按笔记所在目录自动生成',
     absTitle: '摘要与题录', noPdfHint: '本篇只有题录与摘要，没有 PDF 原文页；可以问 AI，或直接读左侧笔记。',
     noMatchHint: '换个关键词，或点「清除搜索」回到全部。',
 
@@ -226,6 +242,21 @@ const MESSAGES = {
     unreadToast: 'Marked as unread', loadingPapers: 'Scanning the knowledge base…', chars: ' chars',
     figureUnit: ' figs', pageUnit: ' pages', authorMore: ' et al.',
     filterReading: 'Reading', readingAt: 'p', readingOf: ' / ', resumedHint: 'Continue where you left off',
+    navCategory: 'Categories', navExpand: 'Show categories', navCollapse: 'Hide categories', navTree: 'Library folders',
+    navAll: 'All papers', navReading: 'Reading', navUnread: 'Unread', navStarred: 'Core references', navUncategorized: 'Unfiled',
+    navFolders: 'Library folders', navCollections: 'My collections', navTags: 'Top tags', navNoTags: 'No tags yet',
+    navCollectionsEmpty: 'No collections yet', navNoFolderMatch: 'No notes in this folder', navNoCollectionMatch: 'This collection is empty',
+    crumbTags: 'Tags', papersUnit: ' papers',
+    collectionNew: 'New collection', collectionNamePlaceholder: 'Collection name', collectionRename: 'Rename collection', collectionDelete: 'Delete collection',
+    collectionCreated: 'Collection created', collectionRenamed: 'Collection renamed', collectionDeleted: 'Collection deleted',
+    collectionDeleteConfirm: 'Delete?', collectionHint: 'Group papers by project or section; one paper can be in many collections.',
+    assignTitle: 'Collections', assignHint: 'Check the collections to add this paper to', assignedToast: 'Collections updated',
+    rowCollect: 'Add to collection', rowPreview: 'Show abstract', rowCollapse: 'Hide abstract', noSummary: 'No abstract for this paper',
+    rowCollections: 'In collections', noCollection: 'Unfiled',
+    sortLabel: 'Sort', sortYearDesc: 'Year new→old', sortYearAsc: 'Year old→new', sortRecent: 'Recently read', sortTitle: 'Title A–Z', sortAuthor: 'First author',
+    groupLabel: 'Group', groupYear: 'By year', groupDir: 'By folder', groupNone: 'No grouping', groupNoneDir: 'No folder',
+    tagFilterClear: 'Clear tag filter', tagFilterActive: 'Tags',
+    uncategorizedHint: 'Papers not filed into any collection', folderRootHint: 'Built automatically from each note path',
     absTitle: 'Abstract & metadata', noPdfHint: 'Only metadata and abstract are available for this paper — no PDF pages. Ask AI or read the note instead.',
     noMatchHint: 'Try another keyword, or clear the search to see everything.',
 
@@ -1173,6 +1204,200 @@ const CSS_CHUNKS = [`
 .kbr-modcard textarea:focus { outline: none; border-color: var(--kbr-accent); }
 .kbr-modfoot { display: flex; justify-content: flex-end; gap: 7px; }
 
+
+/* ---------- 文献分类导航（集合 / 文件夹 / 标签） ---------- */
+.kbr-lib { position: relative; }
+.kbr-lib-top { display: flex; align-items: center; gap: 5px; min-height: 24px; }
+.kbr-lib-navbtn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px;
+  height: 22px; padding: 0 7px; border: 1px solid var(--kbr-line);
+  border-radius: 6px; background: var(--kbr-surface); color: var(--kbr-fg2);
+  font: inherit; font-size: 11px; cursor: pointer; white-space: nowrap;
+}
+.kbr-lib-navbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-lib-navbtn.on { background: var(--kbr-accent-weak); color: var(--kbr-accent); border-color: transparent; }
+.kbr-lib-navbtn:focus-visible { outline: 2px solid var(--kbr-accent); outline-offset: 1px; }
+.kbr-lib-navbtn .kbr-ico { transition: transform .12s ease; }
+.kbr-lib-navbtn.on .kbr-chev { transform: rotate(180deg); }
+.kbr-crumb {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px;
+  font-size: 11px; color: var(--kbr-fg2); overflow: hidden; white-space: nowrap;
+}
+.kbr-crumb-item {
+  min-width: 0; max-width: 130px; overflow: hidden; text-overflow: ellipsis;
+  padding: 1px 3px; border-radius: 4px; cursor: pointer;
+}
+.kbr-crumb-item:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-crumb-cur { color: var(--kbr-fg); font-weight: 600; cursor: default; }
+.kbr-crumb-cur:hover { background: transparent; }
+.kbr-crumb-sep { flex: 0 0 auto; opacity: .45; }
+.kbr-crumb-n {
+  flex: 0 0 auto; margin-left: auto; padding-left: 6px;
+  font-size: 10.5px; color: var(--kbr-fg3); font-variant-numeric: tabular-nums;
+}
+.kbr-nav {
+  flex: 0 0 auto; margin: 0 8px 7px; padding: 4px;
+  border: 1px solid var(--kbr-line-soft); border-radius: 8px;
+  background: var(--kbr-sunken);
+  max-height: min(44vh, 340px); overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.kbr-lib:not(.narrow) .kbr-nav {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 1px 8px; align-items: start;
+}
+.kbr-lib:not(.narrow) .kbr-nav-sec-tags { grid-column: 1 / -1; }
+.kbr-nav-sec { padding: 2px 0 3px; min-width: 0; }
+.kbr-nav-sechead {
+  display: flex; align-items: center; gap: 4px; min-height: 22px;
+  padding: 2px 6px; font-size: 10px; font-weight: 700; letter-spacing: .05em;
+  color: var(--kbr-fg3); text-transform: uppercase;
+}
+.kbr-nav-sechead .kbr-nav-secact { margin-left: auto; }
+.kbr-nav-secact {
+  width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 4px; background: transparent; color: var(--kbr-fg3);
+  cursor: pointer; padding: 0;
+}
+.kbr-nav-secact:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-nav-row {
+  display: flex; align-items: center; gap: 5px; width: 100%; min-height: 23px;
+  padding: 1px 6px; border: 0; border-radius: 5px; background: transparent;
+  color: var(--kbr-fg2); font: inherit; font-size: 11.8px; text-align: left;
+  cursor: pointer; transition: background .1s ease, color .1s ease;
+}
+.kbr-nav-row:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-nav-row.on { background: var(--kbr-accent-weak); color: var(--kbr-accent); font-weight: 620; }
+.kbr-nav-row:focus-visible { outline: 2px solid var(--kbr-accent); outline-offset: -2px; }
+.kbr-nav-row .kbr-ico { flex: 0 0 auto; opacity: .8; }
+.kbr-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kbr-nav-count {
+  flex: 0 0 auto; font-size: 9.8px; color: var(--kbr-fg3);
+  font-variant-numeric: tabular-nums; opacity: .8;
+}
+.kbr-nav-twist {
+  flex: 0 0 auto; width: 13px; height: 13px; padding: 0; border: 0;
+  background: transparent; color: var(--kbr-fg3); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.kbr-nav-twist .kbr-ico { transition: transform .12s ease; }
+.kbr-nav-twist.open .kbr-ico { transform: rotate(90deg); }
+.kbr-nav-spacer { flex: 0 0 auto; width: 13px; }
+.kbr-nav-actions { display: none; align-items: center; gap: 1px; margin-left: 1px; flex: 0 0 auto; }
+.kbr-nav-row:hover .kbr-nav-actions,
+.kbr-nav-row.on .kbr-nav-actions,
+.kbr-nav-row:focus-within .kbr-nav-actions { display: inline-flex; }
+.kbr-nav-act {
+  width: 17px; height: 17px; display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; border: 0; border-radius: 4px; background: transparent;
+  color: var(--kbr-fg3); cursor: pointer;
+}
+.kbr-nav-act:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-nav-act.danger:hover { color: var(--kbr-danger); }
+.kbr-nav-inputrow { display: flex; gap: 3px; align-items: center; padding: 2px 4px; }
+.kbr-nav-input {
+  flex: 1; min-width: 0; height: 22px; padding: 0 5px;
+  border: 1px solid var(--kbr-accent); border-radius: 5px;
+  background: var(--kbr-surface); color: var(--kbr-fg); font: inherit; font-size: 11.5px;
+  outline: none;
+}
+.kbr-nav-confirm { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+.kbr-nav-tags { display: flex; flex-wrap: wrap; gap: 3px; padding: 2px 4px 4px; }
+.kbr-tagbtn {
+  display: inline-flex; align-items: center; gap: 3px; height: 20px;
+  padding: 0 6px; border: 1px solid var(--kbr-line-soft); border-radius: 999px;
+  background: var(--kbr-surface); color: var(--kbr-fg2);
+  font: inherit; font-size: 10.2px; cursor: pointer; white-space: nowrap;
+}
+.kbr-tagbtn:hover { border-color: var(--kbr-line); color: var(--kbr-fg); }
+.kbr-tagbtn.on {
+  background: var(--kbr-accent-weak); color: var(--kbr-accent);
+  border-color: color-mix(in srgb, var(--kbr-accent) 36%, transparent);
+}
+.kbr-tagbtn .kbr-tag-n { opacity: .55; font-size: 9px; font-variant-numeric: tabular-nums; }
+.kbr-nav-empty { padding: 2px 8px 5px; font-size: 10.8px; color: var(--kbr-fg3); line-height: 1.5; }
+
+/* 列表头：排序 + 分组 + 标签清除 */
+.kbr-listbar { flex: 0 0 auto; display: flex; align-items: center; gap: 5px; padding: 0 10px 6px; }
+.kbr-sortsel {
+  flex: 1; min-width: 0; height: 23px; padding: 0 2px;
+  border: 1px solid var(--kbr-line); border-radius: 6px;
+  background: var(--kbr-surface); color: var(--kbr-fg2); font: inherit; font-size: 10.8px;
+  cursor: pointer;
+}
+.kbr-sortsel:focus-visible { outline: 2px solid var(--kbr-accent); outline-offset: -1px; }
+.kbr-groupbtn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px;
+  height: 23px; padding: 0 6px; border: 1px solid var(--kbr-line);
+  border-radius: 6px; background: var(--kbr-surface); color: var(--kbr-fg2);
+  font: inherit; font-size: 10.8px; cursor: pointer; white-space: nowrap;
+}
+.kbr-groupbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-tagclear {
+  flex: 0 0 auto; height: 23px; max-width: 96px; padding: 0 6px;
+  border: 1px dashed color-mix(in srgb, var(--kbr-accent) 42%, var(--kbr-line));
+  border-radius: 6px; background: transparent; color: var(--kbr-accent);
+  font: inherit; font-size: 10.5px; cursor: pointer;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.kbr-tagclear:hover { background: var(--kbr-accent-weak); }
+
+/* 行内动作与展开区 */
+.kbr-row-wrap { display: flex; flex-direction: column; }
+.kbr-row-actbtn {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; margin-top: 1px; padding: 0;
+  border: 0; border-radius: 5px; background: transparent;
+  color: var(--kbr-fg3); cursor: pointer; opacity: 0;
+  transition: opacity .12s ease, background .12s ease, color .12s ease;
+}
+.kbr-row:hover .kbr-row-actbtn,
+.kbr-row:focus-within .kbr-row-actbtn,
+.kbr-row-actbtn.on { opacity: 1; }
+.kbr-row-actbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-row-actbtn.on { color: var(--kbr-accent); }
+.kbr-row-actions { display: flex; align-items: center; gap: 1px; flex: 0 0 auto; }
+.kbr-row-detail {
+  margin: 0 8px 7px 16px; padding: 8px 10px;
+  border: 1px solid var(--kbr-line-soft); border-radius: 8px;
+  background: var(--kbr-sunken); display: flex; flex-direction: column; gap: 6px;
+}
+.kbr-detail-title { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--kbr-fg3); }
+.kbr-detail-text { font-size: 11.5px; line-height: 1.6; color: var(--kbr-fg2); white-space: pre-wrap; word-break: break-word; }
+.kbr-detail-meta { display: flex; flex-wrap: wrap; gap: 1px 8px; font-size: 10.8px; color: var(--kbr-fg3); }
+.kbr-detail-chips { display: flex; flex-wrap: wrap; gap: 3px; }
+.kbr-detail-chip {
+  font-size: 9.8px; line-height: 1.7; padding: 0 6px; border-radius: 999px;
+  background: var(--kbr-hover); color: var(--kbr-fg2); max-width: 150px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.kbr-detail-chip.accent { background: var(--kbr-accent-weak); color: var(--kbr-accent); }
+.kbr-assignlist { display: flex; flex-direction: column; gap: 1px; max-height: 168px; overflow-y: auto; }
+.kbr-assignrow {
+  display: flex; align-items: center; gap: 6px; padding: 2px 4px;
+  border-radius: 5px; font-size: 11.8px; color: var(--kbr-fg2); cursor: pointer;
+}
+.kbr-assignrow:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-assignrow input { margin: 0; accent-color: var(--kbr-accent); }
+.kbr-assignrow .kbr-assign-count { margin-left: auto; font-size: 9.6px; color: var(--kbr-fg3); }
+.kbr-assignnew { display: flex; gap: 4px; align-items: center; padding-top: 2px; }
+.kbr-assignnew .kbr-input { height: 24px; font-size: 11.5px; }
+.kbr-row-tagbtn {
+  border: 0; padding: 0; margin: 0; background: transparent; color: inherit;
+  font: inherit; cursor: pointer; border-radius: 4px;
+}
+.kbr-row-tagbtn:hover { background: var(--kbr-accent-weak); color: var(--kbr-accent); }
+
+/* 窄侧栏导航顺序：先智能视图/集合/标签，文件夹树放最后（它最长）。 */
+.kbr-lib.narrow .kbr-nav { display: flex; flex-direction: column; }
+.kbr-lib.narrow .kbr-nav-sec-smart { order: 1; }
+.kbr-lib.narrow .kbr-nav-sec-collections { order: 2; }
+.kbr-lib.narrow .kbr-nav-sec-tags { order: 3; }
+.kbr-lib.narrow .kbr-nav-sec-folders { order: 4; }
+.kbr-lib.narrow .kbr-crumb-item { max-width: 92px; }
+.kbr-lib.narrow .kbr-listbar { padding-left: 8px; padding-right: 8px; }
+.kbr-lib.narrow .kbr-sortsel { font-size: 10.5px; }
+
 @media (prefers-reduced-motion: reduce) {
   .kbr-root * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
@@ -1544,6 +1769,10 @@ const ICON_PATHS = {
   rotate: 'M20 12a8 8 0 1 1-2.35-5.65|M20.4 3.6v5h-5',
   bookmark: 'M6 4.5h12v15l-6-4-6 4z',
   more: 'M6 12h.01|M12 12h.01|M18 12h.01',
+  folder: 'M3.4 6.6h6.2l1.8 2.2h9.2v9.4H3.4z',
+  folderPlus: 'M3.4 6.6h6.2l1.8 2.2h9.2v9.4H3.4z|M12 12.1v4.6|M9.7 14.4h4.6',
+  funnel: 'M4.2 5.4h15.6l-6.1 7v5.4l-3.4 1.8v-7.2z',
+  collection: 'M3.6 6.4h6l1.7 2.1h9.1v9.9H3.6z|M7.4 12.3h6.2|M7.4 15.2h4.2',
   moon: 'M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8 8.6 8.6 0 1 0 20.2 14.6z',
   sun: 'M12 8.2a3.8 3.8 0 1 0 0 7.6 3.8 3.8 0 0 0 0-7.6z|M12 2.6v2|M12 19.4v2|M4.6 12h-2|M21.4 12h-2|M6.3 6.3l1.4 1.4|M16.3 16.3l1.4 1.4|M17.7 6.3l-1.4 1.4|M7.7 16.3l-1.4 1.4',
   underline: 'M7 4.5v6a5 5 0 0 0 10 0v-6|M5.5 20h13',
@@ -1810,12 +2039,163 @@ function KbrError({ children }) {
 
     // ===== parts/20-library.js ===============================================
 // ===========================================================================
-// 20-library — 「论文清单」右侧栏 tab。
-// 结构：搜索 → 筛选标签（带计数）→ 今日一篇 → 按年份分组的清单。
-// 交互：点行打开阅读器；行尾图标切换已读；回车/空格同样打开。
+// 20-library — 「文献阅读」右侧栏 tab 的清单视图。
+//
+// 结构（自上而下）：
+//   搜索 → 分类导航（智能视图 / 知识库文件夹树 / 我的集合 / 标签云，可折叠）
+//   → 今日一篇 → 排序/分组 → 按年份或目录分组的清单。
+//
+// 分类导航区的存在理由：笔记目录是知识库自己的结构（只读，不能改），
+// 集合是用户私有的多对多归类（写 state.json），标签来自题录。三者叠在一起，
+// 才是 Zotero 那种「按课题找文献」的体感；窄侧栏一列放不下，所以可折叠。
 // ===========================================================================
 
-// 侧栏只有这一个入口，标题就叫「文献阅读」：清单只是它里面的第一屏。
+// —— 纯函数：目录树 / 集合树 / 排序 / 分组 --------------------------------
+
+/** 论文笔记所在目录（相对知识库），'' 表示没有笔记路径。 */
+function paperNoteDir(paper) {
+  const notePath = String(paper?.notePath || '').replace(/\\/g, '/');
+  if (!notePath) return '';
+  const index = notePath.lastIndexOf('/');
+  return index <= 0 ? '' : notePath.slice(0, index);
+}
+
+/** 从 notePath 自动构建目录树：每个节点带「子树论文数」。 */
+function buildFolderTree(papers) {
+  const root = { name: '', path: '', count: 0, children: new Map() };
+  for (const paper of papers || []) {
+    const dir = paperNoteDir(paper);
+    if (!dir) continue;
+    const parts = dir.split('/').filter(Boolean);
+    let node = root;
+    let walked = '';
+    root.count += 1;
+    for (const part of parts) {
+      walked = walked ? `${walked}/${part}` : part;
+      if (!node.children.has(part)) {
+        node.children.set(part, { name: part, path: walked, count: 0, children: new Map() });
+      }
+      node = node.children.get(part);
+      node.count += 1;
+    }
+  }
+  return root;
+}
+
+/** 扁平化目录树（按名字排序），供渲染时递归下标；返回 [{node,depth}]。 */
+function flattenFolderTree(root) {
+  const rows = [];
+  const walk = (node, depth) => {
+    const children = Array.from(node.children.values()).sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+    for (const child of children) {
+      rows.push({ node: child, depth });
+      walk(child, depth + 1);
+    }
+  };
+  walk(root, 0);
+  return rows;
+}
+
+/** 集合树：parentId -> children，同级按名字排。 */
+function buildCollectionTree(collections) {
+  const byParent = new Map();
+  for (const item of collections || []) {
+    const key = item.parentId || '';
+    if (!byParent.has(key)) byParent.set(key, []);
+    byParent.get(key).push(item);
+  }
+  for (const rows of byParent.values()) rows.sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+  return byParent;
+}
+
+/** 篇目 -> 所属集合 id 列表（多对多映射反过来查）。 */
+function mapPaperCollections(items) {
+  const map = new Map();
+  if (!items || typeof items !== 'object') return map;
+  for (const [collectionId, paperIds] of Object.entries(items)) {
+    if (!Array.isArray(paperIds)) continue;
+    for (const paperId of paperIds) {
+      if (!map.has(paperId)) map.set(paperId, []);
+      map.get(paperId).push(collectionId);
+    }
+  }
+  return map;
+}
+
+function paperFirstAuthor(paper) {
+  const first = Array.isArray(paper?.authors) ? paper.authors[0] : '';
+  return String(first || '').toLowerCase();
+}
+
+function comparePapers(sortBy) {
+  return (a, b) => {
+    if (sortBy === 'yearAsc') {
+      return (Number(a.year) || 0) - (Number(b.year) || 0) || String(a.title || '').localeCompare(String(b.title || ''), 'zh');
+    }
+    if (sortBy === 'recent') {
+      const aa = Number(a.progressAt) || 0;
+      const bb = Number(b.progressAt) || 0;
+      if (aa !== bb) return bb - aa;
+      // 没有阅读时间的（从没打开过）按年份新→旧排在后面。
+      return (Number(b.year) || 0) - (Number(a.year) || 0);
+    }
+    if (sortBy === 'title') {
+      return String(a.title || '').localeCompare(String(b.title || ''), 'zh');
+    }
+    if (sortBy === 'author') {
+      return paperFirstAuthor(a).localeCompare(paperFirstAuthor(b), 'zh') || (Number(b.year) || 0) - (Number(a.year) || 0);
+    }
+    return (Number(b.year) || 0) - (Number(a.year) || 0) || String(a.title || '').localeCompare(String(b.title || ''), 'zh');
+  };
+}
+
+/** 分组：按年份（跟随排序方向）/ 按目录 / 不分组。 */
+function groupRows(rows, mode, sortBy) {
+  if (mode === 'none') return [{ key: 'all', label: '', rows }];
+  if (mode === 'dir') {
+    const map = new Map();
+    for (const paper of rows) {
+      const dir = paperNoteDir(paper) || '—';
+      if (!map.has(dir)) map.set(dir, []);
+      map.get(dir).push(paper);
+    }
+    return Array.from(map.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], 'zh'))
+      .map(([dir, list]) => ({ key: dir, label: dir === '—' ? '' : dir, rows: list }));
+  }
+  const map = new Map();
+  for (const paper of rows) {
+    const key = paper.year ? String(paper.year) : '—';
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(paper);
+  }
+  const asc = sortBy === 'yearAsc';
+  return Array.from(map.entries())
+    .sort((a, b) => {
+      const na = Number(a[0]);
+      const nb = Number(b[0]);
+      if (Number.isFinite(na) && Number.isFinite(nb)) return asc ? na - nb : nb - na;
+      if (Number.isFinite(na)) return -1;
+      if (Number.isFinite(nb)) return 1;
+      return asc ? a[0].localeCompare(b[0], 'zh') : b[0].localeCompare(a[0], 'zh');
+    })
+    .map(([year, list]) => ({ key: year, label: year === '—' ? '' : year, rows: list }));
+}
+
+function groupModeLabelKey(mode) {
+  if (mode === 'dir') return 'groupDir';
+  if (mode === 'none') return 'groupNone';
+  return 'groupYear';
+}
+
+function nextGroupMode(mode) {
+  if (mode === 'year') return 'dir';
+  if (mode === 'dir') return 'none';
+  return 'year';
+}
+
+// —— 小组件 ----------------------------------------------------------------
+
 function WorkspaceTitle({ t }) {
   return h('span', null, t('workspace'));
 }
@@ -1836,27 +2216,6 @@ function LibraryToolbar({ t, value, onChange }) {
     value
       ? h(KbrIconButton, { icon: 'close', label: t('clearSearch'), onClick: () => onChange('') })
       : null);
-}
-
-/** 筛选标签自带计数，省掉与它重复的一整行统计文案。 */
-function LibraryFilters({ t, filter, counts, onFilter }) {
-  const items = [
-    { key: 'all', label: t('filterAll'), count: counts.all },
-    { key: 'reading', label: t('filterReading'), count: counts.reading },
-    { key: 'unread', label: t('filterUnread'), count: counts.unread },
-    { key: 'pdf', label: t('filterPdf'), count: counts.pdf },
-    { key: 'starred', label: t('filterStarred'), count: counts.starred },
-  ];
-  return h('div', { className: 'kbr-filters' },
-    items.map((item) => h('button', {
-      key: item.key,
-      type: 'button',
-      className: `kbr-filter${filter === item.key ? ' on' : ''}`,
-      'aria-pressed': filter === item.key,
-      onClick: () => onFilter(item.key),
-    },
-      h('span', null, item.label),
-      h('span', { className: 'kbr-filter-n' }, String(item.count)))));
 }
 
 /** 今日推荐：整块可点，右上角一个小按钮换一篇。不占按钮行，省出 30px。 */
@@ -1900,7 +2259,334 @@ function paperPageCount(paper) {
   return Math.max(Number(paper?.textPages) || 0, Number(paper?.figureCount) || 0);
 }
 
-function LibraryRow({ t, paper, onOpen, onToggleRead, onToggleStar, starred }) {
+/** 导航里的一行（智能视图 / 集合 / 目录共用）。 */
+function NavRow(props) {
+  const {
+    active, icon, twistOpen, onTwist, label, count, depth, onClick, children,
+  } = props;
+  return h('div', {
+    className: `kbr-nav-row${active ? ' on' : ''}`,
+    role: 'button',
+    tabIndex: 0,
+    title: typeof label === 'string' ? label : undefined,
+    style: depth ? { paddingLeft: `${6 + depth * 11}px` } : undefined,
+    onClick,
+    onKeyDown: (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        onClick(event);
+      }
+    },
+  },
+    children || null,
+    twistOpen === undefined
+      ? h('span', { className: 'kbr-nav-spacer' })
+      : h('button', {
+        type: 'button',
+        className: `kbr-nav-twist${twistOpen ? ' open' : ''}`,
+        'aria-label': 'toggle',
+        onClick: (event) => { event.stopPropagation(); onTwist && onTwist(event); },
+      }, h(Icon, { name: 'chevronRight', size: 11 })),
+    icon ? h(Icon, { name: icon, size: 12 }) : null,
+    h('span', { className: 'kbr-nav-label' }, label),
+    count === undefined || count === null ? null : h('span', { className: 'kbr-nav-count' }, String(count)),
+    props.actions || null);
+}
+
+function NavSection({ title, action, children, className }) {
+  return h('div', { className: `kbr-nav-sec${className ? ` ${className}` : ''}` },
+    h('div', { className: 'kbr-nav-sechead' },
+      h('span', { className: 'kbr-nav-label' }, title),
+      action || null),
+    children);
+}
+
+/** 知识库文件夹树：纯自动生成，点一下按笔记目录过滤。 */
+function FolderTree({ t, papers, selectedPath, closedFolders, onToggleFolder, onPickFolder }) {
+  const tree = kbrUseMemo(() => buildFolderTree(papers), [papers]);
+  const rows = kbrUseMemo(() => flattenFolderTree(tree), [tree]);
+  if (rows.length === 0) {
+    return h('div', { className: 'kbr-nav-empty' }, t('navNoFolderMatch'));
+  }
+  return h('div', null, rows.map(({ node, depth }) => {
+    const hasChildren = node.children.size > 0;
+    const open = !closedFolders.has(node.path);
+    const visible = (() => {
+      // 父级收起的节点不渲染：flatten 出来的是全量，用路径前缀判断祖先是否展开。
+      let parent = node.path;
+      while (parent.includes('/')) {
+        parent = parent.slice(0, parent.lastIndexOf('/'));
+        if (closedFolders.has(parent)) return false;
+      }
+      return true;
+    })();
+    if (!visible) return null;
+    return h(NavRow, {
+      key: node.path,
+      depth,
+      icon: 'folder',
+      twistOpen: hasChildren ? open : undefined,
+      onTwist: hasChildren ? () => onToggleFolder(node.path) : undefined,
+      label: node.name,
+      count: node.count,
+      active: selectedPath === node.path,
+      onClick: () => onPickFolder(node.path),
+    });
+  }));
+}
+
+/** 集合树：新建/重命名/删除都在这里就地完成，不弹另一个对话框。 */
+function CollectionTree(props) {
+  const {
+    t, collections, items, selectedId, closedCollections, onToggleCollection, onPick,
+    renaming, creating, confirmDelete, onStartRename, onRenameChange, onRenameCommit, onRenameCancel,
+    onStartDelete, onDeleteConfirm, onDeleteCancel, onStartCreate, onCreateChange, onCreateCommit, onCreateCancel,
+    onCreateChild, onToggleAssignNew,
+  } = props;
+  const byParent = kbrUseMemo(() => buildCollectionTree(collections), [collections]);
+  const countFor = (id) => (Array.isArray(items?.[id]) ? items[id].length : 0);
+  const renderNode = (node, depth) => {
+    const kids = byParent.get(node.id) || [];
+    const open = !closedCollections.has(node.id);
+    const isRenaming = renaming && renaming.id === node.id;
+    const isConfirming = confirmDelete === node.id;
+    return h('div', { key: node.id },
+      isRenaming
+        ? h('div', { className: 'kbr-nav-inputrow', style: { paddingLeft: `${4 + depth * 11}px` } },
+          h('input', {
+            className: 'kbr-nav-input', type: 'text', value: renaming.value, autoFocus: true,
+            'aria-label': t('collectionRename'),
+            onChange: (event) => onRenameChange(event.target.value),
+            onKeyDown: (event) => {
+              if (event.key === 'Enter') { event.preventDefault(); onRenameCommit(); }
+              if (event.key === 'Escape') { event.preventDefault(); onRenameCancel(); }
+            },
+          }),
+          h(KbrIconButton, { icon: 'check', label: t('save'), onClick: onRenameCommit }),
+          h(KbrIconButton, { icon: 'close', label: t('close'), onClick: onRenameCancel }))
+        : h(NavRow, {
+          depth,
+          icon: 'collection',
+          twistOpen: kids.length > 0 ? open : undefined,
+          onTwist: kids.length > 0 ? () => onToggleCollection(node.id) : undefined,
+          label: node.name,
+          count: countFor(node.id),
+          active: selectedId === node.id,
+          onClick: () => onPick(node.id),
+          actions: h('span', { className: 'kbr-nav-actions' },
+            isConfirming
+              ? h('span', { className: 'kbr-nav-confirm' },
+                h('button', {
+                  type: 'button', className: 'kbr-nav-act danger', title: t('collectionDelete'), 'aria-label': t('collectionDelete'),
+                  onClick: (event) => { event.stopPropagation(); onDeleteConfirm(node.id); },
+                }, h(Icon, { name: 'check', size: 11 })),
+                h('button', {
+                  type: 'button', className: 'kbr-nav-act', title: t('close'), 'aria-label': t('close'),
+                  onClick: (event) => { event.stopPropagation(); onDeleteCancel(); },
+                }, h(Icon, { name: 'close', size: 11 })))
+              : [
+                h('button', {
+                  key: 'add', type: 'button', className: 'kbr-nav-act', title: t('collectionNew'), 'aria-label': t('collectionNew'),
+                  onClick: (event) => { event.stopPropagation(); onCreateChild(node.id); },
+                }, h(Icon, { name: 'plus', size: 11 })),
+                h('button', {
+                  key: 'rename', type: 'button', className: 'kbr-nav-act', title: t('collectionRename'), 'aria-label': t('collectionRename'),
+                  onClick: (event) => { event.stopPropagation(); onStartRename(node); },
+                }, h(Icon, { name: 'pencil', size: 11 })),
+                h('button', {
+                  key: 'delete', type: 'button', className: 'kbr-nav-act danger', title: t('collectionDelete'), 'aria-label': t('collectionDelete'),
+                  onClick: (event) => { event.stopPropagation(); onStartDelete(node.id); },
+                }, h(Icon, { name: 'trash', size: 11 })),
+              ]),
+        }),
+      !isRenaming && kids.length > 0 && open
+        ? h('div', null, kids.map((kid) => renderNode(kid, depth + 1)))
+        : null);
+  };
+  const roots = byParent.get('') || [];
+  return h('div', null,
+    roots.length === 0 && !creating
+      ? h('div', { className: 'kbr-nav-empty' }, t('navCollectionsEmpty'))
+      : null,
+    roots.map((node) => renderNode(node, 0)),
+    creating
+      ? h('div', { className: 'kbr-nav-inputrow', style: { paddingLeft: '4px' } },
+        h('input', {
+          className: 'kbr-nav-input', type: 'text', value: creating.value, autoFocus: true,
+          placeholder: t('collectionNamePlaceholder'), 'aria-label': t('collectionNamePlaceholder'),
+          onChange: (event) => onCreateChange(event.target.value),
+          onKeyDown: (event) => {
+            if (event.key === 'Enter') { event.preventDefault(); onCreateCommit(); }
+            if (event.key === 'Escape') { event.preventDefault(); onCreateCancel(); }
+          },
+        }),
+        h(KbrIconButton, { icon: 'check', label: t('save'), onClick: onCreateCommit }),
+        h(KbrIconButton, { icon: 'close', label: t('close'), onClick: onCreateCancel }))
+      : null);
+}
+
+/** 标签云：常用标签 + 计数，多选是 AND（同时含这些标签才留下）。 */
+function TagCloud({ t, tags, selected, onToggle, onClear }) {
+  if (!tags.length) return h('div', { className: 'kbr-nav-empty' }, t('navNoTags'));
+  return h('div', { className: 'kbr-nav-tags' },
+    tags.map(({ tag, count }) => h('button', {
+      key: tag,
+      type: 'button',
+      className: `kbr-tagbtn${selected.includes(tag) ? ' on' : ''}`,
+      'aria-pressed': selected.includes(tag),
+      title: tag,
+      onClick: () => onToggle(tag),
+    },
+      h('span', null, tag),
+      h('span', { className: 'kbr-tag-n' }, String(count)))),
+    selected.length
+      ? h('button', {
+        type: 'button', className: 'kbr-tagbtn', title: t('tagFilterClear'),
+        onClick: onClear,
+      }, h(Icon, { name: 'close', size: 9 }), h('span', null, t('tagFilterClear')))
+      : null);
+}
+
+/** 面包屑：窄侧栏收起导航后，靠它知道「现在看的是哪一类」。 */
+function LibBreadcrumb(props) {
+  const {
+    t, nav, collections, tagFilter, count, onHome, onPickFolder, onPickCollection, onPickSmart,
+  } = props;
+  // 导航按钮本身已经说明这是「分类」区，面包屑只放当前路径，避免出现「分类 / 全部文献」的重复。
+  const crumbs = [];
+  if (nav.kind === 'smart') {
+    const smart = LIB_SMART_VIEWS.find((item) => item.key === nav.key);
+    crumbs.push({ key: nav.key, label: t(smart ? smart.labelKey : 'navAll'), current: true });
+  } else if (nav.kind === 'folder') {
+    const parts = String(nav.path || '').split('/').filter(Boolean);
+    parts.forEach((part, index) => {
+      const path = parts.slice(0, index + 1).join('/');
+      crumbs.push({
+        key: 'f' + index, label: part, current: index === parts.length - 1,
+        onClick: () => onPickFolder(path),
+      });
+    });
+  } else if (nav.kind === 'collection') {
+    const byId = new Map(collections.map((item) => [item.id, item]));
+    const chain = [];
+    let cursor = byId.get(nav.id);
+    const seen = new Set();
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      chain.unshift(cursor);
+      cursor = cursor.parentId ? byId.get(cursor.parentId) : null;
+    }
+    chain.forEach((item, index) => {
+      crumbs.push({
+        key: item.id, label: item.name, current: index === chain.length - 1,
+        onClick: () => onPickCollection(item.id),
+      });
+    });
+  }
+  if (tagFilter.length) {
+    crumbs.push({ key: 'tags', label: `${t('crumbTags')}: ${tagFilter.join(' + ')}`, current: true });
+  }
+  return h('div', { className: 'kbr-crumb' },
+    crumbs.map((crumb, index) => [
+      index ? h('span', { key: `s${index}`, className: 'kbr-crumb-sep' }, '/') : null,
+      h('span', {
+        key: crumb.key,
+        className: `kbr-crumb-item${crumb.current ? ' kbr-crumb-cur' : ''}`,
+        title: crumb.label,
+        onClick: crumb.onClick,
+      }, crumb.label),
+    ]),
+    h('span', { className: 'kbr-crumb-n' }, `${count}${t('papersUnit')}`));
+}
+
+// —— 列表行 ---------------------------------------------------------------
+
+/** 展开后的摘要预览：不打开 PDF 就能看摘要、作者、期刊与已关联集合。 */
+function RowPreview({ t, paper, collectionNames, tagFilter, onToggleTag }) {
+  const meta = [];
+  if (paper.year) meta.push(String(paper.year));
+  const names = authorsText(paper.authors, 8);
+  if (names) meta.push(names);
+  const kind = paper.journal || paper.type || '';
+  if (kind) meta.push(kind);
+  const summary = String(paper.summary || '').trim();
+  const tags = Array.isArray(paper.tags) ? paper.tags : [];
+  return h('div', { className: 'kbr-row-detail' },
+    h('div', { className: 'kbr-detail-title' }, t('absTitle')),
+    h('div', { className: 'kbr-detail-text' }, summary || t('noSummary')),
+    meta.length ? h('div', { className: 'kbr-detail-meta' },
+      meta.map((item, index) => h('span', { key: index }, item))) : null,
+    collectionNames.length
+      ? h('div', { className: 'kbr-detail-chips' },
+        h('span', { className: 'kbr-detail-title' }, t('rowCollections')),
+        collectionNames.map((name) => h('span', { key: name, className: 'kbr-detail-chip accent' }, name)))
+      : h('div', { className: 'kbr-detail-meta' }, t('noCollection')),
+    tags.length
+      ? h('div', { className: 'kbr-detail-chips' },
+        tags.map((tag) => h('button', {
+          key: tag,
+          type: 'button',
+          className: `kbr-tag kbr-row-tagbtn${tagFilter.includes(tag) ? ' on' : ''}`,
+          onClick: (event) => { event.stopPropagation(); onToggleTag(tag); },
+        }, tag)))
+      : null);
+}
+
+/** 行内「归类到集合」：勾选框直接增删，不必回主列表再操作。 */
+function RowAssign(props) {
+  const {
+    t, paper, collections, items, collectionIds, onToggle, onCreate,
+  } = props;
+  const [newName, setNewName] = kbrUseState('');
+  const checked = new Set(collectionIds || []);
+  const countFor = (id) => (Array.isArray(items?.[id]) ? items[id].length : 0);
+  const sorted = collections.slice().sort((a, b) => a.name.localeCompare(b.name, 'zh'));
+  return h('div', { className: 'kbr-row-detail' },
+    h('div', { className: 'kbr-detail-title' }, t('assignTitle')),
+    sorted.length
+      ? h('div', { className: 'kbr-assignlist' },
+        sorted.map((collection) => h('label', {
+          key: collection.id,
+          className: 'kbr-assignrow',
+          onClick: (event) => event.stopPropagation(),
+        },
+          h('input', {
+            type: 'checkbox',
+            checked: checked.has(collection.id),
+            onChange: () => onToggle(paper, collection.id),
+          }),
+          h('span', { className: 'kbr-nav-label' }, collection.name),
+          h('span', { className: 'kbr-assign-count' }, String(countFor(collection.id))))))
+      : h('div', { className: 'kbr-nav-empty' }, t('navCollectionsEmpty')),
+    h('div', { className: 'kbr-assignnew', onClick: (event) => event.stopPropagation() },
+      h('input', {
+        className: 'kbr-input', type: 'text', value: newName,
+        placeholder: t('collectionNamePlaceholder'),
+        'aria-label': t('collectionNew'),
+        onChange: (event) => setNewName(event.target.value),
+        onKeyDown: (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            const name = newName.trim();
+            if (name) { onCreate(name); setNewName(''); }
+          }
+        },
+      }),
+      h(KbrIconButton, {
+        icon: 'plus', label: t('collectionNew'),
+        onClick: () => {
+          const name = newName.trim();
+          if (name) { onCreate(name); setNewName(''); }
+        },
+      })));
+}
+
+function LibraryRow(props) {
+  const {
+    t, paper, onOpen, onToggleRead, onToggleStar, starred, expanded, collecting,
+    onTogglePreview, onToggleCollect, onToggleTag, collections, collectionIds,
+    onAssignToggle, onCreateCollection, tagFilter,
+  } = props;
   const meta = [];
   if (paper.year) meta.push(String(paper.year));
   const names = authorsText(paper.authors, 2);
@@ -1917,75 +2603,112 @@ function LibraryRow({ t, paper, onOpen, onToggleRead, onToggleStar, starred }) {
     : '';
   // 点行就回到上次那一页，不用再进阅读器翻一遍。
   const open = () => onOpen(paper.id, readTo || 1, paper.title);
+  const collectionNames = collections
+    .filter((collection) => (collectionIds || []).includes(collection.id))
+    .map((collection) => collection.name);
 
-  return h('div', {
-    className: `kbr-row${paper.read ? ' done' : ' unread'}${readTo ? ' reading' : ''}${starred ? ' starred' : ''}`,
-    role: 'button',
-    tabIndex: 0,
-    title: readTo ? `${paper.title}\n${t('resumedHint')}` : paper.title,
-    onClick: open,
-    onKeyDown: (event) => {
-      if (event.key === 'Enter' || event.key === ' ') {
-        event.preventDefault();
-        open();
-      }
+  return h('div', { className: `kbr-row-wrap${expanded || collecting ? ' open' : ''}` },
+    h('div', {
+      className: `kbr-row${paper.read ? ' done' : ' unread'}${readTo ? ' reading' : ''}${starred ? ' starred' : ''}`,
+      role: 'button',
+      tabIndex: 0,
+      title: readTo ? `${paper.title}\n${t('resumedHint')}` : paper.title,
+      onClick: open,
+      onKeyDown: (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open();
+        }
+      },
     },
-  },
-    h('span', { className: 'kbr-row-gutter' }),
-    h('div', { className: 'kbr-row-main' },
-      h('div', { className: 'kbr-row-title' }, paper.title),
-      // 作者/期刊这段是唯一可伸缩的部分：窄侧栏时它先被省略，
-      // PDF 与图数始终留着——它们最能帮人快速判断要不要点开。
-      h('div', { className: 'kbr-row-meta' },
-        h('span', { className: 'kbr-row-meta-text' },
-          meta.map((item, index) => h('span', { key: `m${index}` }, index ? ` · ${item}` : item))),
-        paper.hasPdf ? h('span', { className: 'kbr-badge-pdf' }, 'PDF') : null,
-        readTo ? h('span', { className: 'kbr-badge-read' }, progressText) : null,
-        paper.figureCount
-          ? h('span', { className: 'kbr-meta-dim' }, `${paper.figureCount}${t('figureUnit')}`)
-          : null),
-      tags.length ? h('div', { className: 'kbr-row-tags' },
-        tags.map((tag) => h('span', { className: 'kbr-tag', key: tag }, tag))) : null),
-    h('button', {
-      type: 'button',
-      className: `kbr-starbtn${starred ? ' on' : ''}`,
-      title: starred ? t('unstar') : t('star'),
-      'aria-label': starred ? t('unstar') : t('star'),
-      'aria-pressed': Boolean(starred),
-      onClick: (event) => { event.stopPropagation(); onToggleStar(paper); },
-    }, h(Icon, { name: 'star', size: 13, className: starred ? 'filled' : '' })),
-    h('button', {
-      type: 'button',
-      className: `kbr-readbtn${paper.read ? ' done' : ''}`,
-      title: paper.read ? t('unmarkRead') : t('markRead'),
-      'aria-label': paper.read ? t('unmarkRead') : t('markRead'),
-      onClick: (event) => { event.stopPropagation(); onToggleRead(paper); },
-    }, h(Icon, { name: paper.read ? 'check' : 'book', size: 13 })));
+      h('span', { className: 'kbr-row-gutter' }),
+      h('div', { className: 'kbr-row-main' },
+        h('div', { className: 'kbr-row-title' }, paper.title),
+        // 作者/期刊这段是唯一可伸缩的部分：窄侧栏时它先被省略，
+        // PDF 与图数始终留着——它们最能帮人快速判断要不要点开。
+        h('div', { className: 'kbr-row-meta' },
+          h('span', { className: 'kbr-row-meta-text' },
+            meta.map((item, index) => h('span', { key: `m${index}` }, index ? ` · ${item}` : item))),
+          paper.hasPdf ? h('span', { className: 'kbr-badge-pdf' }, 'PDF') : null,
+          readTo ? h('span', { className: 'kbr-badge-read' }, progressText) : null,
+          paper.figureCount
+            ? h('span', { className: 'kbr-meta-dim' }, `${paper.figureCount}${t('figureUnit')}`)
+            : null),
+        tags.length ? h('div', { className: 'kbr-row-tags' },
+          tags.map((tag) => h('button', {
+            key: tag,
+            type: 'button',
+            className: `kbr-tag kbr-row-tagbtn${tagFilter.includes(tag) ? ' on' : ''}`,
+            onClick: (event) => { event.stopPropagation(); onToggleTag(tag); },
+          }, tag))) : null),
+      h('div', { className: 'kbr-row-actions' },
+        h('button', {
+          type: 'button',
+          className: `kbr-starbtn${starred ? ' on' : ''}`,
+          title: starred ? t('unstar') : t('star'),
+          'aria-label': starred ? t('unstar') : t('star'),
+          'aria-pressed': Boolean(starred),
+          onClick: (event) => { event.stopPropagation(); onToggleStar(paper); },
+        }, h(Icon, { name: 'star', size: 13, className: starred ? 'filled' : '' })),
+        h('button', {
+          type: 'button',
+          className: `kbr-readbtn${paper.read ? ' done' : ''}`,
+          title: paper.read ? t('unmarkRead') : t('markRead'),
+          'aria-label': paper.read ? t('unmarkRead') : t('markRead'),
+          onClick: (event) => { event.stopPropagation(); onToggleRead(paper); },
+        }, h(Icon, { name: paper.read ? 'check' : 'book', size: 13 })),
+        h('button', {
+          type: 'button',
+          className: `kbr-row-actbtn kbr-collectbtn${collecting ? ' on' : ''}`,
+          title: t('rowCollect'),
+          'aria-label': t('rowCollect'),
+          'aria-expanded': Boolean(collecting),
+          onClick: (event) => { event.stopPropagation(); onToggleCollect(paper.id); },
+        }, h(Icon, { name: 'folderPlus', size: 13 })),
+        h('button', {
+          type: 'button',
+          className: `kbr-row-actbtn kbr-previewbtn${expanded ? ' on' : ''}`,
+          title: expanded ? t('rowCollapse') : t('rowPreview'),
+          'aria-label': expanded ? t('rowCollapse') : t('rowPreview'),
+          'aria-expanded': Boolean(expanded),
+          onClick: (event) => { event.stopPropagation(); onTogglePreview(paper.id); },
+        }, h(Icon, { name: expanded ? 'chevronDown' : 'eye', size: 13 })))),
+    expanded
+      ? h(RowPreview, { t, paper, collectionNames, tagFilter, onToggleTag })
+      : null,
+    collecting
+      ? h(RowAssign, {
+        t, paper, collections, items: props.items || {}, collectionIds,
+        onToggle: onAssignToggle, onCreate: onCreateCollection,
+      })
+      : null);
 }
 
-/** 按年份倒序分组；无年份的归到「—」组。 */
-function groupByYear(papers) {
-  const groups = new Map();
-  papers.forEach((paper) => {
-    const key = paper.year ? String(paper.year) : '—';
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(paper);
-  });
-  return Array.from(groups.entries())
-    .sort((a, b) => {
-      const na = Number(a[0]);
-      const nb = Number(b[0]);
-      if (Number.isFinite(na) && Number.isFinite(nb)) return nb - na;
-      if (Number.isFinite(na)) return -1;
-      if (Number.isFinite(nb)) return 1;
-      return a[0].localeCompare(b[0]);
-    });
-}
+// —— 面板 ------------------------------------------------------------------
 
-function LibraryPanel({ t, loadPapers, openPaper, setRead, getProgress, listShelf, toggleShelf }) {
+const LIB_SMART_VIEWS = [
+  { key: 'all', labelKey: 'navAll', icon: 'layers' },
+  { key: 'reading', labelKey: 'navReading', icon: 'scroll' },
+  { key: 'unread', labelKey: 'navUnread', icon: 'book' },
+  { key: 'starred', labelKey: 'navStarred', icon: 'star' },
+  { key: 'uncategorized', labelKey: 'navUncategorized', icon: 'tag' },
+];
+
+const LIB_SORT_OPTIONS = [
+  ['yearDesc', 'sortYearDesc'],
+  ['yearAsc', 'sortYearAsc'],
+  ['recent', 'sortRecent'],
+  ['title', 'sortTitle'],
+  ['author', 'sortAuthor'],
+];
+
+function LibraryPanel(props) {
+  const {
+    t, loadPapers, openPaper, setRead, getProgress, listShelf, toggleShelf,
+    listCollections, createCollection, updateCollection, deleteCollection, assignCollections,
+  } = props;
   const [papers, setPapers] = kbrUseState(null);
   const [query, setQuery] = kbrUseState('');
-  const [filter, setFilter] = kbrUseState('all');
   const [salt, setSalt] = kbrUseState(0);
   const [limit, setLimit] = kbrUseState(PAGE_ROWS);
   const [loading, setLoading] = kbrUseState(true);
@@ -1993,7 +2716,26 @@ function LibraryPanel({ t, loadPapers, openPaper, setRead, getProgress, listShel
   const [toast, setToast] = kbrUseState('');
   // 核心参考架：写综述时先圈出「必须引的那几篇」。
   const [shelf, setShelf] = kbrUseState([]);
+  // 集合：collections 是树，items 是 collectionId -> paperId[] 的多对多映射。
+  const [collections, setCollections] = kbrUseState([]);
+  const [items, setItems] = kbrUseState({});
+  // 分类导航：nav 是当前视图；tagFilter 是叠在视图上的标签筛选（AND）。
+  const [nav, setNav] = kbrUseState({ kind: 'smart', key: 'all' });
+  const [tagFilter, setTagFilter] = kbrUseState([]);
+  const [navOpen, setNavOpen] = kbrUseState(true);
+  const [narrow, setNarrow] = kbrUseState(false);
+  const [sortBy, setSortBy] = kbrUseState('yearDesc');
+  const [groupBy, setGroupBy] = kbrUseState('year');
+  const [expandedRows, setExpandedRows] = kbrUseState(() => new Set());
+  const [collectRows, setCollectRows] = kbrUseState(() => new Set());
+  const [closedFolders, setClosedFolders] = kbrUseState(() => new Set());
+  const [closedCollections, setClosedCollections] = kbrUseState(() => new Set());
+  const [creating, setCreating] = kbrUseState(null);
+  const [renaming, setRenaming] = kbrUseState(null);
+  const [confirmDelete, setConfirmDelete] = kbrUseState('');
   const toastTimer = kbrUseRef(null);
+  const rootRef = kbrUseRef(null);
+  const userToggledNav = kbrUseRef(false);
 
   const notify = kbrUseCallback((message) => {
     setToast(message);
@@ -2003,15 +2745,32 @@ function LibraryPanel({ t, loadPapers, openPaper, setRead, getProgress, listShel
 
   kbrUseEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
 
+  // 窄侧栏（<520px）默认收起分类导航，只留面包屑；宽侧栏默认展开。
+  // 用户手动点过开关之后，不再跟窗口宽度抢。
+  kbrUseEffect(() => {
+    const node = rootRef.current;
+    if (!node || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver((entries) => {
+      const width = Number(entries?.[0]?.contentRect?.width) || 0;
+      if (width <= 0) return;
+      const isNarrow = width < 520;
+      setNarrow(isNarrow);
+      if (!userToggledNav.current) setNavOpen(!isNarrow);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
   // 阅读进度可能来自两处：/papers 里的 progressPage（新版 Host），
   // 或 /state 的 progress 映射（老版 Host）。后者兜底，免得换后端时清单突然没进度。
   const withProgress = (rows, map) => {
     if (!isRecord(map)) return rows;
-    return rows.map((paper) => (
-      Number(paper.progressPage) >= 2
-        ? paper
-        : { ...paper, progressPage: Number(map?.[paper.id]?.page) || 0 }
-    ));
+    return rows.map((paper) => {
+      const page = Number(map?.[paper.id]?.page) || 0;
+      const at = Number(map?.[paper.id]?.at) || 0;
+      if (Number(paper.progressPage) >= 2) return { ...paper, progressAt: paper.progressAt || at };
+      return { ...paper, progressPage: page, progressAt: at };
+    });
   };
 
   const refresh = kbrUseCallback(() => {
@@ -2026,53 +2785,130 @@ function LibraryPanel({ t, loadPapers, openPaper, setRead, getProgress, listShel
         typeof listShelf === 'function'
           ? Promise.resolve().then(() => listShelf()).catch(() => null)
           : Promise.resolve(null),
+        typeof listCollections === 'function'
+          ? Promise.resolve().then(() => listCollections()).catch(() => null)
+          : Promise.resolve(null),
       ]))
-      .then(([data, map, shelfData]) => {
+      .then(([data, map, shelfData, collectionsData]) => {
         setPapers(withProgress(Array.isArray(data) ? data : [], map));
         setShelf(Array.isArray(shelfData?.shelf) ? shelfData.shelf : []);
+        setCollections(Array.isArray(collectionsData?.collections) ? collectionsData.collections : []);
+        setItems(isRecord(collectionsData?.items) ? collectionsData.items : {});
       })
       .catch((err) => { setError(err.message || t('loadError')); setPapers((prev) => prev || []); })
       .finally(() => setLoading(false));
-  }, [loadPapers, getProgress, listShelf, t]);
+  }, [loadPapers, getProgress, listShelf, listCollections, t]);
 
   kbrUseEffect(() => { refresh(); }, [refresh]);
 
-  const all = papers || [];
-  // 星标集合：清单里点一下星就进来，「核心」筛选与星标按钮共用它。
-  const starredIds = kbrUseMemo(() => new Set(shelf.map((item) => item.paperId)), [shelf]);
 
-  const counts = kbrUseMemo(() => ({
+  const all = papers || [];
+
+  // 文件夹树默认全部收起：19 个目录全摊开会把标签云挤出视野。
+  // 点节点可以按目录过滤（含子目录），点左侧小箭头才逐层展开；
+  // 每个节点右侧始终显示它子树里的论文数。
+  const folderDefaultsApplied = kbrUseRef(false);
+  kbrUseEffect(() => {
+    if (folderDefaultsApplied.current || all.length === 0) return;
+    folderDefaultsApplied.current = true;
+    const tree = buildFolderTree(all);
+    const closed = new Set();
+    const walk = (node, depth) => {
+      for (const child of node.children.values()) {
+        closed.add(child.path);
+        walk(child, depth + 1);
+      }
+    };
+    walk(tree, 0);
+    setClosedFolders(closed);
+  }, [all.length]);
+
+  const starredIds = kbrUseMemo(() => new Set(shelf.map((item) => item.paperId)), [shelf]);
+  const paperIds = kbrUseMemo(() => new Set(all.map((paper) => paper.id)), [all]);
+  const collectionsByPaper = kbrUseMemo(() => mapPaperCollections(items), [items]);
+  const collectionById = kbrUseMemo(() => new Map(collections.map((item) => [item.id, item])), [collections]);
+
+  const collectionCount = (id) => {
+    const ids = Array.isArray(items[id]) ? items[id] : [];
+    return ids.filter((paperId) => paperIds.has(paperId)).length;
+  };
+
+  // 智能视图计数：全部 / 在读 / 未读 / 核心 / 未分类。
+  const smartCounts = kbrUseMemo(() => ({
     all: all.length,
     reading: all.filter((paper) => Number(paper.progressPage) >= 2 && !paper.read).length,
     unread: all.filter((paper) => !paper.read).length,
-    pdf: all.filter((paper) => paper.hasPdf).length,
     starred: all.filter((paper) => starredIds.has(paper.id)).length,
-  }), [all, starredIds]);
+    uncategorized: all.filter((paper) => (collectionsByPaper.get(paper.id) || []).length === 0).length,
+  }), [all, starredIds, collectionsByPaper]);
+
+  const tagCloud = kbrUseMemo(() => {
+    const counts = new Map();
+    for (const paper of all) {
+      const tags = Array.isArray(paper.tags) ? paper.tags : [];
+      for (const tag of tags) {
+        const key = String(tag || '').trim();
+        if (!key) continue;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh'))
+      .slice(0, 16);
+  }, [all]);
 
   const needle = query.trim().toLowerCase();
   const filtered = kbrUseMemo(() => {
     let rows = all;
-    if (filter === 'reading') rows = rows.filter((paper) => Number(paper.progressPage) >= 2 && !paper.read);
-    else if (filter === 'unread') rows = rows.filter((paper) => !paper.read);
-    else if (filter === 'pdf') rows = rows.filter((paper) => paper.hasPdf);
-    else if (filter === 'starred') rows = rows.filter((paper) => starredIds.has(paper.id));
+    if (nav.kind === 'folder') {
+      rows = rows.filter((paper) => {
+        const dir = paperNoteDir(paper);
+        return dir === nav.path || dir.startsWith(nav.path + '/');
+      });
+    } else if (nav.kind === 'collection') {
+      rows = rows.filter((paper) => (collectionsByPaper.get(paper.id) || []).includes(nav.id));
+    } else if (nav.key === 'reading') {
+      rows = rows.filter((paper) => Number(paper.progressPage) >= 2 && !paper.read);
+    } else if (nav.key === 'unread') {
+      rows = rows.filter((paper) => !paper.read);
+    } else if (nav.key === 'starred') {
+      rows = rows.filter((paper) => starredIds.has(paper.id));
+    } else if (nav.key === 'uncategorized') {
+      rows = rows.filter((paper) => (collectionsByPaper.get(paper.id) || []).length === 0);
+    }
+    if (tagFilter.length) {
+      rows = rows.filter((paper) => {
+        const tags = Array.isArray(paper.tags) ? paper.tags : [];
+        return tagFilter.every((tag) => tags.includes(tag));
+      });
+    }
     if (needle) {
       rows = rows.filter((paper) => {
         const haystack = [
           paper.title, paper.id, authorsText(paper.authors, 6),
           (paper.tags || []).join(' '), (paper.topic || []).join?.(' ') || paper.topic,
-          paper.journal, paper.year,
+          paper.journal, paper.year, paper.notePath,
         ].filter(Boolean).join(' ').toLowerCase();
         return haystack.includes(needle);
       });
     }
     return rows;
-  }, [all, filter, needle]);
+  }, [all, nav, tagFilter, needle, starredIds, collectionsByPaper]);
+
+  const sorted = kbrUseMemo(() => filtered.slice().sort(comparePapers(sortBy)), [filtered, sortBy]);
+  const groups = kbrUseMemo(() => groupRows(sorted, groupBy, sortBy), [sorted, groupBy, sortBy]);
 
   // 600+ 篇的库里一次铺满会卡；分批渲染，「显示更多」继续往下加。
-  kbrUseEffect(() => { setLimit(PAGE_ROWS); }, [needle, filter]);
-  const visible = filtered.slice(0, limit);
-  const groups = kbrUseMemo(() => groupByYear(visible), [visible]);
+  const navKey = nav.kind + ':' + (nav.key || nav.id || nav.path || '') + '|' + tagFilter.join(',');
+  kbrUseEffect(() => { setLimit(PAGE_ROWS); }, [needle, navKey]);
+  const visible = sorted.slice(0, limit);
+  const visibleGroups = groupBy === 'none' ? [{ key: 'all', label: '', rows: visible }] : (() => {
+    // 只对可见部分重新分组：limit 截的是排序后的扁平序，分组要跟着截断后的集合走。
+    const visibleSet = new Set(visible.map((paper) => paper.id));
+    return groups.map((group) => ({ ...group, rows: group.rows.filter((paper) => visibleSet.has(paper.id)) }))
+      .filter((group) => group.rows.length > 0);
+  })();
   const pick = kbrUseMemo(() => todayPick(all, salt), [all, salt]);
 
   const toggleRead = (paper) => {
@@ -2098,13 +2934,223 @@ function LibraryPanel({ t, loadPapers, openPaper, setRead, getProgress, listShel
       .catch((err) => setError(err.message || t('loadError')));
   };
 
-  const showToday = !needle && filter === 'all' && pick && !loading;
+  const toggleTag = (tag) => {
+    setTagFilter((prev) => (prev.includes(tag) ? prev.filter((item) => item !== tag) : prev.concat([tag])));
+  };
+
+  const toggleSetValue = (setter, key) => {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const pickNav = (next) => {
+    setNav(next);
+    setLimit(PAGE_ROWS);
+    if (narrow) setNavOpen(false);
+  };
+
+  const pickSmart = (key) => pickNav({ kind: 'smart', key });
+  const pickFolder = (path) => pickNav({ kind: 'folder', path });
+  const pickCollection = (id) => pickNav({ kind: 'collection', id });
+
+  const resetFilters = () => {
+    setNav({ kind: 'smart', key: 'all' });
+    setTagFilter([]);
+    setQuery('');
+  };
+
+  const toggleNav = () => {
+    userToggledNav.current = true;
+    setNavOpen((value) => !value);
+  };
+
+  // —— 集合 CRUD：先乐观更新本地树，失败由 notify 提示并重拉一次。
+  const startCreate = (parentId) => {
+    setCreating({ parentId: parentId || null, value: '' });
+    setRenaming(null);
+    setConfirmDelete('');
+  };
+  const startCreateRoot = () => startCreate(nav.kind === 'collection' ? nav.id : null);
+
+  const commitCreate = () => {
+    if (!creating || typeof createCollection !== 'function') return;
+    const name = String(creating.value || '').trim();
+    if (!name) { setCreating(null); return; }
+    createCollection({ name, parentId: creating.parentId || undefined })
+      .then((saved) => {
+        if (!saved || !saved.id) return;
+        setCollections((prev) => prev.concat([saved]));
+        if (saved.parentId) setClosedCollections((prev) => { const next = new Set(prev); next.delete(saved.parentId); return next; });
+        if (creating.parentId) pickCollection(saved.parentId);
+        setCreating(null);
+        notify(t('collectionCreated'));
+      })
+      .catch((err) => notify(err.message || t('loadError')));
+  };
+
+  const commitRename = () => {
+    if (!renaming || typeof updateCollection !== 'function') return;
+    const name = String(renaming.value || '').trim();
+    if (!name) { setRenaming(null); return; }
+    updateCollection(renaming.id, { name })
+      .then((saved) => {
+        setCollections((prev) => prev.map((item) => (item.id === renaming.id ? { ...item, name: (saved && saved.name) || name } : item)));
+        setRenaming(null);
+        notify(t('collectionRenamed'));
+      })
+      .catch((err) => notify(err.message || t('loadError')));
+  };
+
+  const removeCollection = (id) => {
+    if (typeof deleteCollection !== 'function') return;
+    deleteCollection(id)
+      .then((result) => {
+        const deleted = new Set(Array.isArray(result?.deletedIds) ? result.deletedIds : [id]);
+        setCollections((prev) => prev.filter((item) => !deleted.has(item.id)));
+        setItems((prev) => {
+          const next = { ...prev };
+          for (const key of Object.keys(next)) if (deleted.has(key)) delete next[key];
+          return next;
+        });
+        setConfirmDelete('');
+        if (nav.kind === 'collection' && deleted.has(nav.id)) setNav({ kind: 'smart', key: 'all' });
+        notify(t('collectionDeleted'));
+      })
+      .catch((err) => notify(err.message || t('loadError')));
+  };
+
+  // —— 归类：勾选框走「全量替换」接口，一次点击就是最终归属。
+  const assignPaper = (paper, collectionIds) => {
+    if (typeof assignCollections !== 'function') return;
+    assignCollections(paper.id, collectionIds)
+      .then((result) => {
+        const ids = Array.isArray(result?.collectionIds) ? result.collectionIds : collectionIds;
+        setItems((prev) => {
+          const next = { ...prev };
+          for (const key of Object.keys(next)) {
+            if (!Array.isArray(next[key])) continue;
+            next[key] = next[key].filter((paperId) => paperId !== paper.id);
+            if (next[key].length === 0) delete next[key];
+          }
+          for (const id of ids) next[id] = (next[id] || []).concat([paper.id]);
+          return next;
+        });
+        notify(t('assignedToast'));
+      })
+      .catch((err) => notify(err.message || t('loadError')));
+  };
+
+  const toggleAssign = (paper, collectionId) => {
+    const current = collectionsByPaper.get(paper.id) || [];
+    const next = current.includes(collectionId)
+      ? current.filter((id) => id !== collectionId)
+      : current.concat([collectionId]);
+    assignPaper(paper, next);
+  };
+
+  const createInAssign = (paper, name) => {
+    if (typeof createCollection !== 'function') return;
+    createCollection({ name })
+      .then((saved) => {
+        if (!saved || !saved.id) return;
+        setCollections((prev) => prev.concat([saved]));
+        assignPaper(paper, (collectionsByPaper.get(paper.id) || []).concat([saved.id]));
+      })
+      .catch((err) => notify(err.message || t('loadError')));
+  };
+
+  const collectionTreeProps = {
+    t,
+    collections,
+    items,
+    selectedId: nav.kind === 'collection' ? nav.id : '',
+    closedCollections,
+    onToggleCollection: (id) => toggleSetValue(setClosedCollections, id),
+    onPick: pickCollection,
+    renaming,
+    creating,
+    confirmDelete,
+    onStartRename: (node) => { setRenaming({ id: node.id, value: node.name }); setCreating(null); setConfirmDelete(''); },
+    onRenameChange: (value) => setRenaming((prev) => (prev ? { ...prev, value } : prev)),
+    onRenameCommit: commitRename,
+    onRenameCancel: () => setRenaming(null),
+    onStartDelete: (id) => { setConfirmDelete(id); setRenaming(null); },
+    onDeleteConfirm: removeCollection,
+    onDeleteCancel: () => setConfirmDelete(''),
+    onStartCreate: startCreate,
+    onCreateChange: (value) => setCreating((prev) => (prev ? { ...prev, value } : prev)),
+    onCreateCommit: commitCreate,
+    onCreateCancel: () => setCreating(null),
+    onCreateChild: (parentId) => startCreate(parentId),
+  };
+
+  const showToday = nav.kind === 'smart' && nav.key === 'all' && !needle && tagFilter.length === 0 && pick && !loading;
   const searching = Boolean(needle);
 
-  return h('div', { className: 'kbr-root' },
+  const emptyNode = (() => {
+    if (searching) return h(KbrEmpty, { icon: 'search', title: t('noPapers'), hint: t('noMatchHint') });
+    if (nav.kind === 'collection') return h(KbrEmpty, { icon: 'collection', title: t('navNoCollectionMatch'), hint: t('collectionHint') });
+    if (nav.kind === 'folder') return h(KbrEmpty, { icon: 'folder', title: t('navNoFolderMatch'), hint: t('groupNoneDir') });
+    if (tagFilter.length) return h(KbrEmpty, { icon: 'tag', title: t('noPapers'), hint: t('noMatchHint') });
+    if (nav.key === 'uncategorized') return h(KbrEmpty, { icon: 'folder', title: t('navUncategorized'), hint: t('uncategorizedHint') });
+    return h(KbrEmpty, { icon: 'book', title: t('emptyTitle'), hint: t('emptyHint') });
+  })();
+
+  return h('div', {
+    className: `kbr-root kbr-lib${narrow ? ' narrow' : ' wide'}`,
+    ref: rootRef,
+  },
     h('div', { className: 'kbr-lib-head' },
       h(LibraryToolbar, { t, value: query, onChange: setQuery }),
-      h(LibraryFilters, { t, filter, counts, onFilter: setFilter })),
+      h('div', { className: 'kbr-lib-top' },
+        h('button', {
+          type: 'button',
+          className: `kbr-lib-navbtn${navOpen ? ' on' : ''}`,
+          title: navOpen ? t('navCollapse') : t('navExpand'),
+          'aria-expanded': navOpen,
+          onClick: toggleNav,
+        },
+          h(Icon, { name: 'layers', size: 12 }),
+          h('span', null, t('navCategory')),
+          h(Icon, { name: 'chevronDown', size: 11, className: 'kbr-chev' })),
+        h(LibBreadcrumb, {
+          t, nav, collections, tagFilter, count: filtered.length,
+          onHome: resetFilters, onPickFolder: pickFolder, onPickCollection: pickCollection, onPickSmart: pickSmart,
+        }))),
+    navOpen
+      ? h('div', { className: 'kbr-nav' },
+        h(NavSection, { title: t('navCategory'), className: 'kbr-nav-sec-smart' },
+          LIB_SMART_VIEWS.map((view) => h(NavRow, {
+            key: view.key,
+            icon: view.icon,
+            label: t(view.labelKey),
+            count: smartCounts[view.key] || 0,
+            active: nav.kind === 'smart' && nav.key === view.key,
+            onClick: () => pickSmart(view.key),
+          }))),
+        h(NavSection, {
+          title: t('navCollections'),
+          className: 'kbr-nav-sec-collections',
+          action: h('button', {
+            type: 'button', className: 'kbr-nav-secact', title: t('collectionNew'), 'aria-label': t('collectionNew'),
+            onClick: startCreateRoot,
+          }, h(Icon, { name: 'plus', size: 12 })),
+        }, h(CollectionTree, collectionTreeProps)),
+        h(NavSection, { title: t('navFolders'), className: 'kbr-nav-sec-folders' },
+          h(FolderTree, {
+            t, papers: all,
+            selectedPath: nav.kind === 'folder' ? nav.path : '',
+            closedFolders,
+            onToggleFolder: (path) => toggleSetValue(setClosedFolders, path),
+            onPickFolder: pickFolder,
+          })),
+        h(NavSection, { title: t('navTags'), className: 'kbr-nav-sec-tags' },
+          h(TagCloud, { t, tags: tagCloud, selected: tagFilter, onToggle: toggleTag, onClear: () => setTagFilter([]) })))
+      : null,
     showToday ? h(TodayCard, {
       t, paper: pick, onOpen: openPaper, onShuffle: () => setSalt((value) => value + 1),
     }) : null,
@@ -2113,24 +3159,64 @@ function LibraryPanel({ t, loadPapers, openPaper, setRead, getProgress, listShel
         h(KbrError, null, error),
         h(KbrButton, { size: 'sm', icon: 'refresh', onClick: refresh }, t('retry')))
       : null,
+    h('div', { className: 'kbr-listbar' },
+      h('select', {
+        className: 'kbr-sortsel',
+        value: sortBy,
+        title: t('sortLabel'),
+        'aria-label': t('sortLabel'),
+        onChange: (event) => setSortBy(event.target.value),
+      }, LIB_SORT_OPTIONS.map(([key, labelKey]) => h('option', { key, value: key }, t(labelKey)))),
+      h('button', {
+        type: 'button',
+        className: 'kbr-groupbtn',
+        title: `${t('groupLabel')}: ${t(groupModeLabelKey(groupBy))}`,
+        onClick: () => setGroupBy(nextGroupMode(groupBy)),
+      },
+        h(Icon, { name: 'grid', size: 11 }),
+        h('span', null, t(groupModeLabelKey(groupBy)))),
+      tagFilter.length
+        ? h('button', {
+          type: 'button',
+          className: 'kbr-tagclear',
+          title: t('tagFilterClear'),
+          onClick: () => setTagFilter([]),
+        }, `${t('tagFilterActive')} ${tagFilter.length} ×`)
+        : null),
     loading && all.length === 0
       ? h('div', { className: 'kbr-scroll' }, h(KbrSkeleton, { rows: 7 }))
       : h('div', { className: 'kbr-scroll' },
         visible.length === 0
-          ? h(KbrEmpty, {
-            icon: searching || filter !== 'all' ? 'search' : 'book',
-            title: searching ? t('noPapers') : t('emptyTitle'),
-            hint: searching ? t('noMatchHint') : t('emptyHint'),
-          })
-          : groups.map(([year, rows]) => h('div', { key: year, className: 'kbr-group-wrap' },
-            h('div', { className: 'kbr-group' }, h('span', null, year), h('span', { className: 'kbr-group-n' }, String(rows.length))),
-            rows.map((paper) => h(LibraryRow, {
-              key: paper.id, t, paper, onOpen: openPaper, onToggleRead: toggleRead,
-              onToggleStar: toggleStar, starred: starredIds.has(paper.id),
+          ? emptyNode
+          : visibleGroups.map((group) => h('div', { key: group.key, className: 'kbr-group-wrap' },
+            group.label
+              ? h('div', { className: 'kbr-group' },
+                h('span', null, group.label),
+                h('span', { className: 'kbr-group-n' }, String(group.rows.length)))
+              : null,
+            group.rows.map((paper) => h(LibraryRow, {
+              key: paper.id,
+              t,
+              paper,
+              items,
+              collections,
+              collectionIds: collectionsByPaper.get(paper.id) || [],
+              starred: starredIds.has(paper.id),
+              expanded: expandedRows.has(paper.id),
+              collecting: collectRows.has(paper.id),
+              tagFilter,
+              onOpen: openPaper,
+              onToggleRead: toggleRead,
+              onToggleStar: toggleStar,
+              onToggleTag: toggleTag,
+              onTogglePreview: (id) => toggleSetValue(setExpandedRows, id),
+              onToggleCollect: (id) => toggleSetValue(setCollectRows, id),
+              onAssignToggle: toggleAssign,
+              onCreateCollection: (name) => createInAssign(paper, name),
             })))),
-        filtered.length > visible.length
+        sorted.length > visible.length
           ? h('div', { className: 'kbr-more' },
-            h('span', null, `${t('shownOf')}${visible.length} / ${filtered.length}`),
+            h('span', null, `${t('shownOf')}${visible.length} / ${sorted.length}`),
             h(KbrButton, { size: 'sm', icon: 'chevronDown', onClick: () => setLimit((value) => value + PAGE_ROWS) },
               t('showMore')))
           : null),
@@ -7777,6 +8863,15 @@ function createKbrFace(ctx, t) {
     // --- 核心参考架（星标） ---
     listShelf: () => getJson(API_BASE + '/shelf'),
     toggleShelf: (paperId, starred) => post(API_BASE + '/shelf', { paperId, starred: starred === undefined ? undefined : Boolean(starred) }),
+    // --- 自定义集合（Zotero Collections） ---
+    // 集合归属只写 state.json：知识库本身仍然只读。
+    listCollections: () => getJson(API_BASE + '/collections'),
+    createCollection: (payload) => post(API_BASE + '/collections', payload || {}),
+    updateCollection: (id, patch) => requestJson(API_BASE + '/collections', {
+      method: 'PATCH', body: Object.assign({ id }, patch || {}),
+    }),
+    deleteCollection: (id) => requestJson(API_BASE + '/collections?id=' + encodeURIComponent(id), { method: 'DELETE' }),
+    assignCollections: (paperId, collectionIds) => post(API_BASE + '/collections/assign', { paperId, collectionIds }),
     listNotes: (params) => {
       const query = new URLSearchParams();
       if (params && params.paperId) query.set('paperId', params.paperId);

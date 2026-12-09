@@ -334,3 +334,63 @@ client.js（HMR entry，单 factory）
   - 查找 `splitting` → 1/9 处匹配；标注点击弹 popover；书签/缩略图从 `···`
     正常打开；旋转 90° 后仍停在同一页同一比例。
 - `npm run check` 全绿；`client.js` 由 336,539 → 359,176 bytes。
+
+### 10.7 文献分类与集合（0.3.1，2026-12-09 晚）
+
+目标：把清单从「一条按年份排的列表」变成 Zotero 那种按课题找文献的入口，同时
+不碰只读知识库。
+
+**数据模型（Host，`state.json`）**
+
+- `collections: [{id,name,parentId,color,createdAt}]` 是树；`parentId:null` 为根。
+- `collectionItems: {[collectionId]: string[]}` 是多对多：一篇论文可同时进多个集合。
+- 旧 `state.json` 没有这两个字段时按空数组/空对象加载；`normalizeCollections`
+  会丢掉空名、重复 id，并把「父级不存在」的节点降级成根，避免树渲染成孤儿。
+- 纯函数/方法：`createCollection`（Host 生成 id、非法父级降级为根）、
+  `updateCollection`（只改请求里出现的字段；改名/移动/改色）、
+  `isCollectionDescendant`（移动前的环检查）、`deleteCollection`（级联删子树 +
+  对应 item 映射，**不删文献**）、`assignPaperCollections`（全量替换 / add / remove
+  三种语义）、`collectionCounts`。
+
+**HTTP**
+
+- `GET /collections` → `{collections,items,counts}`（一次拿全，导航不用二次请求）。
+- `POST /collections` / `PATCH /collections` / `DELETE /collections?id=` /
+  `POST /collections/assign`；写接口沿用统一 CSRF 闸门与信封。
+- 错误语义：空名 400；父级/集合/论文不存在 404；把集合移到自己后代下 400
+  （在写之前拦，避免 state 静默回退让前端误以为成功）。
+
+**客户端**
+
+- `LibraryPanel` 重写为：搜索 → 分类导航（可折叠）→ 今日一篇 → 排序/分组 →
+  分组清单。导航区四段：智能视图、我的集合（树 + 新建/重命名/两步删除）、
+  知识库文件夹树（`notePath` 目录自动生成、默认收起、每层带子树计数）、
+  常用标签云（频次 top16、多选 AND、行内标签也可点）。
+- 面包屑：窄侧栏收起导航后显示当前分类路径（集合显示祖先链，目录显示逐级路径，
+  标签追加在末尾），右侧是当前结果数；导航开关是 `分类⌄` 按钮。
+- 响应式：`ResizeObserver` 量实际宽度，<520px 加 `.narrow` 并自动收起导航；
+  用户手动点过开关后不再跟宽度抢。窄栏导航顺序改为 智能视图 → 集合 → 标签 →
+  文件夹（最长的文件夹树排最后），宽栏两列网格。
+- 列表：排序（年份新→旧 / 旧→新 / 最近阅读 / 标题 / 第一作者，最近阅读用
+  `/state.progress.at`）、分组开关循环 年→目录→无；`PAGE_ROWS=120` 分批。
+- 行内：`.kbr-collectbtn` 就地展开集合勾选框（走 `assign/collections` 全量替换，
+  勾一下即最终归属，可选「新建集合并加入」）；`.kbr-previewbtn` 展开摘要预览
+  （摘要、完整作者、期刊年份、已关联集合、可点标签），不用开 PDF。
+- 集合变更都乐观更新本地树；失败 `notify` 报错，不把界面留在半改状态。
+
+**验证**
+
+- `scripts/test-host.mjs` 新增：空库 GET、创建父子集合、空名/父级不存在、
+  改名、环移动 400、assign 全量/add/remove、未知论文/集合 404、删父级联子
+  级且文献仍在、旧 `state.json` 兼容、脏数据（重复 id/空名/飞掉的 parentId/
+  重复 paperId）清洗。
+- `scripts/render-smoke.mjs` 新增：5 个智能视图、文件夹树与集合树渲染、
+  按在读/未读/集合/子集合/目录/标签过滤、排序与分组循环、行内归类勾选框、
+  摘要预览、集合新建/重命名/两步删除的宿主调用。
+- 真机（DSH 3080 + 真实 `lib/routes.js` 通过 CDP Fetch 注入集合请求）：
+  新建「野外数据」→ PATCH 改名「野外数据-2024」→ 行内勾选把论文加入集合
+  （`state.collectionItems[cid]=[paperId]`）→ 点集合过滤剩 1 篇、面包屑
+  「野外数据-2024 1 篇」→ 目录过滤 53 篇、标签过滤 16 篇、年份升序首行 1964、
+  分组按目录 7 组、摘要预览可读 → 400px 窄栏自动收起导航且面包屑可点 →
+  两步删除集合后 `BackendAfterDelete` 为空。请求日志：
+  GET/POST/PATCH `/collections`、POST `/collections/assign`、DELETE 全部 200。
