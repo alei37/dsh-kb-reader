@@ -86,26 +86,24 @@ v1 明确不做：自己的库/导入去重、全文重排译文、写 frontmatt
 
 ## 安装
 
-开发态（当前工作区）：
+前置：可用的 DSH（`dsh web`），Node ≥ 22.12，系统里有一份已有的文献知识库（默认 `~/dsh/knowledge_base`；没有也能装，插件会显示空态）。
 
 ```bash
-cd ~/dsh/forfun
-dsh plugin --profile web add link ./dsh-kb-reader   # 或按 dsh plugin 的本地链接语法
-# 重启 dsh web：dsh web --no-open
+git clone https://github.com/alei37/dsh-kb-reader.git
+cd dsh-kb-reader
+dsh plugin --profile web add link "$PWD"
+# 首次安装需要让 Host 加载 index.js / lib，重启一次：
+dsh web --no-open
 ```
 
-发布后：
-
-```bash
-dsh plugin --profile web add dsh-kb-reader
-```
-
-配置（可选，写进 profile 的插件配置）：
+装好后右侧栏出现「文献阅读」tab；知识库路径默认 `~/dsh/knowledge_base`，可用环境变量 `KB_READER_KB` 或插件配置覆盖：
 
 ```yaml
-kbPath: ~/dsh/knowledge_base   # 默认即此处
-dataDir: ~/.dsh/kb-reader              # 默认
+kbPath: ~/dsh/knowledge_base   # 默认
+dataDir: ~/.dsh/kb-reader      # 默认，存标注/笔记/进度
 ```
+
+卸载：`dsh plugin --profile web remove dsh-kb-reader`。
 
 ## 校验
 
