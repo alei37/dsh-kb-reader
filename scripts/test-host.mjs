@@ -108,7 +108,7 @@ async function main() {
   assert.equal(parsed.fields.id, id);
   assert.deepEqual(parsed.fields.authors, ['Doe', 'Jane']);
   // 真实笔记里 authors 常是 ["Crampin, S."] 这种"引号内含逗号"的流式数组，
-  // 按逗号裸切会把它拆成两条残片（曾影响 426/607 篇）。
+  // 按逗号裸切会把它拆成两条残片（曾影响大量条目）。
   const quoted = parseFrontmatter('---\nauthors: ["Crampin, S.", "Hess, H. H."]\n---\n');
   assert.deepEqual(quoted.fields.authors, ['Crampin, S.', 'Hess, H. H.']);
   const bare = parseFrontmatter("---\ntopic: [a, 'b, c', d]\n---\n");
@@ -299,7 +299,7 @@ async function main() {
   }
 
   // -- review: 矩阵 / 导出 / 雪球 -----------------------------------------
-  // 多行 flow 数组是真实笔记最常见的写法（589/623 篇），解析不出来就等于
+  // 多行 flow 数组是真实笔记最常见的写法（大量条目），解析不出来就等于
   // 把 related 这条边全丢了；这条断言盯的就是它。
   const multiline = parseFrontmatter('---\nrelated: [a, b,\n          c]\ntags: [x]\n---\n');
   assert.deepEqual(multiline.fields.related, ['a', 'b', 'c']);

@@ -17,8 +17,6 @@
  *   parts/43-reader-v2.js
  *   parts/44-reader-bookmarks.js
  *   parts/90-app.js
- *
- * Built at 2026-12-09T14:33:26.976Z
  */
 
 window.__ModuleLoader__.load({
@@ -2310,7 +2308,7 @@ function formatAuthor(name) {
 
 /**
  * 旧版 Host 用 `split(',')` 解析 `authors: ["Crampin, S."]`，把引号内的逗号
- * 也切了，于是数组变成 `['"Crampin', 'S."']`（607 篇里 426 篇命中）。
+ * 也切了，于是数组变成 `['"Crampin', 'S."']`（大量条目命中）。
  * 这里做一次防御性修复：若某项引号不成对，说明整串被切碎过 —— 先拼回去，
  * 再按「引号外的逗号」重新切分。这样新旧 Host 都能显示正确的人名。
  */
@@ -4113,7 +4111,7 @@ const RV_PANELS = [
 
 const RV_DEFAULT_COLUMNS = ['year', 'firstAuthor', 'title', 'journal', 'reliability', 'summary'];
 // 矩阵一页取多少行：400px 侧栏一屏看得见 6 行左右，取 60 行足够翻好几屏，
-// 又不至于一次拉回 623 行（约 424KB）。
+// 又不至于一次拉回全库数百行（数百 KB）。
 const RV_PAGE = 60;
 
 const RV_PRESETS = [
@@ -4328,7 +4326,7 @@ function RvMatrix({ t, face, columns, onColumns, picked, onPick, onOpen }) {
                 onClick: () => onOpen(row.id, 1),
               }, row[key])))))),
       // 匹配总数可能几百行：一次只取一页，翻到底再续，
-      // 否则打开矩阵就得等 424KB 传完。
+      // 否则打开矩阵就得等整份数据传完。
       rows.length < ((matrix && matrix.total) || 0)
         ? h('div', { className: 'kbr-rv-more' },
           h(KbrButton, { size: 'sm', disabled: busy, onClick: more },
@@ -4393,7 +4391,7 @@ function WorkspacePanel(props) {
   const [view, setView] = kbrUseState('library');
   // 选区提到这一层：从检索切到清单再切回来，勾过的论文还在。
   const [picked, setPicked] = kbrUseState([]);
-  // 切走再切回来不重挂：清单要保住滚动位置（否则每次都重拉 623 篇），
+  // 切走再切回来不重挂：清单要保住滚动位置（否则每次都重拉全库数百篇），
   // 检索也要保住上一次的命中（否则「刚才那条在哪」就得重搜）。
   const [mounted, setMounted] = kbrUseState({});
   const toggle = kbrUseCallback((id) => {

@@ -60,7 +60,7 @@
 | GET | `/papers/:id/outline` | `{total,outline:[{level,title,page}]}`：从 `_raw/text` 逐页纯文本抽小节标题（编号层级 / 中文章节号 / 被拆开的全大写），上限 120 条；抽不出来返回空数组而不是报错 |
 | POST | `/translate` | body `{text,to?:'zh-CN'}` → `{translation}`；用宿主 `llm.stream` + `agentDefaultModel.currentSelection()`，参考 `dsh-english-coach/lib/ai.js` 的 `streamOnce` 消息构造；缺模型返回 503 `AI_UNAVAILABLE` |
 | POST | `/guide` | body `{id,force?:boolean}` → `{card:{what,method,findings,limits},generatedAt,fromCache}`；AI 只生成四段文字，提示词注入论文 title+summary+前 3 页文本（截断 3000 字）；`related` 由服务端从 frontmatter 直接附在响应顶层 `{related}`。生成结果写入 `state.guideCache`；`force=true` 重算 |
-| GET | `/papers-search?q=&limit=` | BM25 全文检索，跨 `_raw/text` 全部页。响应 `{query,total,terms,hits:[{id,page,fallback,score,snippet}]}`；索引按 textDir `mtime+文件数` 签名懒重建（实测 12701 页 / 183694 词项建索引约 1.8s，查询 4–12ms）。`fallback:true` 表示该页无分页标记、整篇当第 1 页 |
+| GET | `/papers-search?q=&limit=` | BM25 全文检索，跨 `_raw/text` 全部页。响应 `{query,total,terms,hits:[{id,page,fallback,score,snippet}]}`；索引按 textDir `mtime+文件数` 签名懒重建（基准测试样本：万页级文本 / 十万级词项，建索引约秒级、查询毫秒级）。`fallback:true` 表示该页无分页标记、整篇当第 1 页 |
 | GET | `/review/columns` | `{columns:[{key,label}]}`，15 个可用列（year/firstAuthor/title/journal/type/topic/region/method/dataType/reliability/interpretation/depthRange/summary/related/read） |
 | POST | `/review/matrix` | body `{columns?,filter?,sort?,limit?,offset?,format?,ids?}` → `format=json`（默认）返回 `{columns,total,offset,rows:[{id,...各列}]}`；`markdown`/`csv`/`bibtex` 返回 `{total,format,text,columns}`。**只返回请求的列**，`limit` 不传则不截断。csv 带 `\uFEFF` BOM 以便 Excel 正确识别中文；bibtex 的 key = `姓+年+标题词`，撞键加 `a/b/c` 后缀。`ids` 与 `filter.ids` 等价：只保留选中的那几篇（对 json / markdown / csv / bibtex 一视同仁）。`filter` 支持 `{topic,region,reliability,unreadOnly,query,ids}`；`sort` 支持 `year-desc\|year-asc\|title\|reliability` |
 | GET | `/review/health` | `{total,byReliability,byType,withDoi,withPdf,unread,citableRatio}`，综述前的语料体检 |
@@ -109,7 +109,7 @@
   - 列表头有排序（年份新→旧 / 年份旧→新 / 最近阅读 / 标题 A–Z / 第一作者）与分组开关（按年份 / 按目录 / 不分组）。
   - 每行末尾还多两个小按钮：「归类到集合」（就地弹勾选框，一篇可勾多个集合）与「展开摘要」（不打开 PDF 即可看摘要、作者、期刊、已关联集合与可点标签）。
   - 每条右侧显示阅读进度徽标「读到 n / N」（`progressPage` ≥2 才显示），点行带着该页码打开阅读 tab，实现续读。
-  - 列表分批渲染（每批 120 行），底部贴条「已显示 120 / 340 · 显示更多」。
+  - 列表分批渲染（每批 120 行），底部贴条「已显示 120 / 总数 · 显示更多」。
 - 阅读 tab 底部两个抽屉：`标注与笔记`（本篇的标注 + 笔记，混排、按页排序、可改色可加评论可删，图标 `highlight`）与 `译文`（图标 `translate`）。两者共用 `.kbr-drawer` 样式，靠图标区分；测试里也按图标识别。
 - 标注（高亮）：划词浮条上方一排五个 `.kbr-swatch`，点颜色即完成标注（`POST /annotations`）。`HighlightLayer` 把 `.kbr-hl[data-color=...]` 画在页面对应 bbox 上；已有的高亮可点，点了打开抽屉并让对应行进编辑态。抽屉头有「复制全部」（整篇按页导出到剪贴板），每条有「复制引用」（姓, 年, pN：引文）。
 - 核心参考架（星标）：清单每行一个 `.kbr-starbtn`，点一下 `POST /shelf`（语义是开关）。标上的行左边条变琥珀色，筛选 chips 里多一个「核心」，只列星标过的那些。
@@ -125,7 +125,7 @@
 - 连续滚动：工具条 `scroll` 键切换 `.kbr-stage.scroll`，全页用 `ScrollPage` 铺开（图片 `loading="lazy"`，词层只装当前页 ±1），滚动位置反推当前页，`goto` 在连续模式下走 `scrollIntoView`。
 - 阅读 tab 的页内查找：工具条 `search` 键展开查找条，只在当前页词框里滑窗匹配，全部命中淡黄、当前命中橙底并自动滚进视口；Enter / Shift+Enter 前后跳，Esc 收起。
 - 阅读 tab 顶部：折叠的带读卡片（讲什么/方法/结论/局限 + 库内关联，来自 `/guide` 与响应 `related`）；工具条页码 `‹ n/N ›`、缩放 `− 100% +`、文本层开关、纯图模式。
-- 无 PDF 页的元数据条目（607 篇里 169 篇）：阅读 tab 退化为「摘要与题录」视图（题名 / 作者 / 期刊 / DOI / 主题 chips / summary 段落 / 一行说明），而不是空白页。
+- 无 PDF 页的元数据条目（仅有题录与摘要的论文）：阅读 tab 退化为「摘要与题录」视图（题名 / 作者 / 期刊 / DOI / 主题 chips / summary 段落 / 一行说明），而不是空白页。
 - 页面区：`<img>` 指向 `/papers/:id/figure?page=N`；文本层为按 bbox 绝对定位的 transparent span（可划词），坐标 `left=xMin*150/72` 等（相对图片自然尺寸，缩放用 CSS transform 统一作用于图片与文本层容器）。
 - 划词浮层：选中后显示 `翻译 | 解释 | 问 AI | 复制 | 记笔记`；选区对象 `{text,page,bbox}`（bbox 为 72dpi 坐标，服务端需要时用）。
 - 翻译：调用 `/translate`，页上浮层显示；「钉住」→ POST `/state` addTranslation；译文列表按页可见。
@@ -134,8 +134,8 @@
 - 问 AI：send 后中间会话回答含 `[pN]`；客户端在阅读 tab 内监听点击 `[pN]` 不现实（中间会话 DOM 归 DSH 管），v1 以「点带读卡片/译文里的 [pN]」跳页为主，跨会话点击跳页列为后续。
 - 跳页与高亮：工具条跳页；`tab.navigation.params.page` 变化时重渲染；`addHighlight` 后对应 bbox 加淡黄高亮框。
 - 文献库 tab 的检索 / 矩阵 / 笔记三个视图：
-  - **检索**：顶部输入框 + 检索键，命中按页列出（`pN` 徽标 + 标题 + 摘要片段 + 年份 + 可靠性徽标），每行「加入选区」。这是唯一能跨 12701 页按 BM25 排序找材料的入口。
-  - **矩阵**：一行一篇、一列一字段。列可在 15 个里自由勾选，顶部四个预设（核心 / 按方法 / 按结论 / 全字段）。表格横向滚动、首列 sticky（400px 侧栏下 6 列放不下）。行按 `RV_PAGE=60` 分页，底部「显示更多 (60/623)」。导出 MD / CSV / BibTeX，直接进剪贴板。
+  - **检索**：顶部输入框 + 检索键，命中按页列出（`pN` 徽标 + 标题 + 摘要片段 + 年份 + 可靠性徽标），每行「加入选区」。这是唯一能跨全部页按 BM25 排序找材料的入口。
+  - **矩阵**：一行一篇、一列一字段。列可在 15 个里自由勾选，顶部四个预设（核心 / 按方法 / 按结论 / 全字段）。表格横向滚动、首列 sticky（400px 侧栏下 6 列放不下）。行按 `RV_PAGE=60` 分页，底部「显示更多」。导出 MD / CSV / BibTeX，直接进剪贴板。
   - **摘录与笔记**：`标注` 与 `笔记` 按 `at` 倒序混排（这才看得出这几天在读什么）。顶部三个 chip 全部/标注/笔记 + 五个颜色点按颜色筛。标注行 = 页码徽标 + 色块 + paperId + 引文 + 评论，左边界颜色跟标注颜色走。顶部搜索在 `标注引文 + 评论 + 笔记正文 + 标签` 里一起过滤。
     笔记行细节：按 `at` 倒序列出全部笔记，顶部搜索框在 `text + quote + tags` 里做子串过滤。每条卡片是「页码徽标 `pN` + paperId + 编辑 + 删除」，下面是引文（灰、带左边线）与自己的话，末行是标签。页码与 paperId 都可点，跳回原文那一页。编辑态把正文换成 textarea，保存只 PATCH `text`（引文与页码是锚，不许改）。
 - 选区是检索与矩阵两处面板的公共状态：检索结果点「加入选区」或矩阵勾复选框，都会进同一个 Set。
@@ -149,7 +149,7 @@
 - `node scripts/verify-client.mjs`：静态校验注入列表、tab/body/title 注册、locale 字典与 internals。
 - `node scripts/render-smoke.mjs`：用 `scripts/lib/min-react.mjs` 在 vm 里真渲染 client.js，断言清单/阅读/查找/续读/划词记笔记/标注选色/目录弹层/连续滚动/摘录栏筛选等交互路径。
 - `node scripts/preview.mjs`：把各状态渲染成静态页并用 headless Chrome 截图到 `.preview/`，用于视觉回归（不改代码，只看）。
-- 真实库只读验证：对 `~/dsh/knowledge_base` 跑 `/papers` 与 `/papers/<sample>/text`，断言 607 量级条目、样例 14 页。
+- 真实库只读验证：对 `~/dsh/knowledge_base` 跑 `/papers` 与 `/papers/<sample>/text`，断言数百量级条目与样例论文页数。
 - `node scripts/test-ai-parse.mjs`：截断 JSON 的救回路径。真实模型写长 JSON 必然撞 `maxTokens`，这段不测就等于「带读卡片永远是空的」。
 - `node scripts/live-check.mjs`：用 `apply()` 装同一份 `registerRoutes`（webServer 用最小替身），对真实库跑全部端点，验证 BM25 检索、四种导出格式、雪球、笔记增改删往返，以及写作端点确实已删除（404）。
 - `node scripts/test-find.mjs`：整篇检索的匹配语义（中文子串 / 英文整词 / 多词 AND / 单词退子串 / NFKC / limit 与 total 的关系）。

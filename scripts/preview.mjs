@@ -280,7 +280,7 @@ function makeFace() {
   };
 }
 
-// 无 PDF 论文（169/607 篇只有题录+摘要）：reader 走摘要视图而不是空白页。
+// 无 PDF 论文（只有题录+摘要）：reader 走摘要视图而不是空白页。
 const NO_PDF_PAPER = {
   id: 'p-nopdf',
   title: 'Evaluation of anisotropy by shear-wave splitting.',

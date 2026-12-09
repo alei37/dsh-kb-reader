@@ -83,8 +83,6 @@ function banner(files) {
  *
  * Sources concatenated by scripts/build-client.mjs:
 ${list}
- *
- * Built at ${new Date().toISOString()}
  */
 `;
 }

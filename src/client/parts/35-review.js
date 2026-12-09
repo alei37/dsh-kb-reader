@@ -18,7 +18,7 @@ const RV_PANELS = [
 
 const RV_DEFAULT_COLUMNS = ['year', 'firstAuthor', 'title', 'journal', 'reliability', 'summary'];
 // 矩阵一页取多少行：400px 侧栏一屏看得见 6 行左右，取 60 行足够翻好几屏，
-// 又不至于一次拉回 623 行（约 424KB）。
+// 又不至于一次拉回全库数百行（数百 KB）。
 const RV_PAGE = 60;
 
 const RV_PRESETS = [
@@ -233,7 +233,7 @@ function RvMatrix({ t, face, columns, onColumns, picked, onPick, onOpen }) {
                 onClick: () => onOpen(row.id, 1),
               }, row[key])))))),
       // 匹配总数可能几百行：一次只取一页，翻到底再续，
-      // 否则打开矩阵就得等 424KB 传完。
+      // 否则打开矩阵就得等整份数据传完。
       rows.length < ((matrix && matrix.total) || 0)
         ? h('div', { className: 'kbr-rv-more' },
           h(KbrButton, { size: 'sm', disabled: busy, onClick: more },
@@ -298,7 +298,7 @@ function WorkspacePanel(props) {
   const [view, setView] = kbrUseState('library');
   // 选区提到这一层：从检索切到清单再切回来，勾过的论文还在。
   const [picked, setPicked] = kbrUseState([]);
-  // 切走再切回来不重挂：清单要保住滚动位置（否则每次都重拉 623 篇），
+  // 切走再切回来不重挂：清单要保住滚动位置（否则每次都重拉全库数百篇），
   // 检索也要保住上一次的命中（否则「刚才那条在哪」就得重搜）。
   const [mounted, setMounted] = kbrUseState({});
   const toggle = kbrUseCallback((id) => {
