@@ -9,8 +9,30 @@
 // 查找来自 PDF、标注直接落在页面上、键盘能读完一篇。
 // ===========================================================================
 
-const READER_PREFS_PREFIX = 'dsh-kb-reader:reader:';
+const READER_PREFS_PREFIX = 'dsh-lectero:reader:';
+const LEGACY_READER_PREFS_PREFIX = 'dsh-kb-reader:reader:';
 const READER_GLOBAL_PREFS_KEY = READER_PREFS_PREFIX + 'global';
+const LEGACY_READER_GLOBAL_PREFS_KEY = LEGACY_READER_PREFS_PREFIX + 'global';
+
+// 独立于 10-shared 的 localStorage 小工具：本文件在 test-reader-v2 里单独跑，
+// 不能依赖共享闭包里的 readStorage。读新 key，读不到回退旧 dsh-kb-reader:*
+// 并顺手迁移，保证阅读偏好不丢。
+function readStorageValue(key, legacyKey) {
+  try {
+    const store = window.localStorage;
+    if (!store) return null;
+    const current = store.getItem(key);
+    if (current != null) return current;
+    const legacy = store.getItem(legacyKey);
+    if (legacy == null) return null;
+    try { store.setItem(key, legacy); } catch { /* 配额满也先用旧值 */ }
+    return legacy;
+  } catch { return null; }
+}
+
+function writeStorageValue(key, value) {
+  try { window.localStorage?.setItem(key, value); } catch { /* 隐私模式/配额满：不阻断阅读 */ }
+}
 const PDF_ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 300, 400];
 const PDF_GUTTER = 16;
 const PDF_FIND_DEBOUNCE = 150;
@@ -20,7 +42,7 @@ const PDF_EMPTY_LIST = [];
 /** 单篇偏好：旋转/专注，以及旧版本写在这里的缩放字段（迁移用）。 */
 function readReaderPrefs(id) {
   try {
-    const raw = window.localStorage?.getItem(READER_PREFS_PREFIX + id);
+    const raw = readStorageValue(READER_PREFS_PREFIX + id, LEGACY_READER_PREFS_PREFIX + id);
     const parsed = raw ? JSON.parse(raw) : null;
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch { return {}; }
@@ -28,24 +50,20 @@ function readReaderPrefs(id) {
 
 function writeReaderPrefs(id, prefs) {
   if (!id) return;
-  try {
-    window.localStorage?.setItem(READER_PREFS_PREFIX + id, JSON.stringify(prefs));
-  } catch { /* 隐私模式/配额满：不阻断阅读 */ }
+  writeStorageValue(READER_PREFS_PREFIX + id, JSON.stringify(prefs));
 }
 
 /** 全局偏好：连续滚动/缩放/夜间，所有论文共用一份，像 Zotero 的 View 菜单。 */
 function readGlobalReaderPrefs() {
   try {
-    const raw = window.localStorage?.getItem(READER_GLOBAL_PREFS_KEY);
+    const raw = readStorageValue(READER_GLOBAL_PREFS_KEY, LEGACY_READER_GLOBAL_PREFS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch { return {}; }
 }
 
 function writeGlobalReaderPrefs(prefs) {
-  try {
-    window.localStorage?.setItem(READER_GLOBAL_PREFS_KEY, JSON.stringify(prefs || {}));
-  } catch { /* ignore */ }
+  writeStorageValue(READER_GLOBAL_PREFS_KEY, JSON.stringify(prefs || {}));
 }
 
 function mergeReaderPrefs(globalPrefs, localPrefs) {

@@ -8,7 +8,8 @@
 // 不额外占常驻侧栏。
 // ===========================================================================
 
-const BOOKMARKS_PREFIX = 'dsh-kb-reader:bookmarks:';
+const BOOKMARKS_PREFIX = 'dsh-lectero:bookmarks:';
+const LEGACY_BOOKMARKS_PREFIX = 'dsh-kb-reader:bookmarks:';
 const BOOKMARK_MAX = 40;
 const BOOKMARK_LABEL_MAX = 80;
 const RECENT_MAX = 6;
@@ -16,7 +17,14 @@ const RECENT_MAX = 6;
 function readBookmarks(id) {
   if (!id) return [];
   try {
-    const raw = window.localStorage?.getItem(BOOKMARKS_PREFIX + id);
+    // 新 key 优先；升级用户的旧书签从 dsh-kb-reader:bookmarks:* 回退并迁移。
+    let raw = window.localStorage?.getItem(BOOKMARKS_PREFIX + id);
+    if (raw == null) {
+      raw = window.localStorage?.getItem(LEGACY_BOOKMARKS_PREFIX + id);
+      if (raw != null) {
+        try { window.localStorage?.setItem(BOOKMARKS_PREFIX + id, raw); } catch { /* ignore */ }
+      }
+    }
     const parsed = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
     const seen = new Set();

@@ -3,13 +3,13 @@
 // Every other client part may use these names but must not redefine them.
 // ===========================================================================
 
-const NS = 'dsh-kb-reader';
-const LIBRARY_TAB_ID = 'kb-reader-library';
-const READER_TAB_ID = 'kb-reader-pdf';
-const LIBRARY_TAB_KIND = 'kb-reader.library';
-const READER_TAB_KIND = 'kb-reader.paper';
-const ADDRESS_PREFIX = 'dsh-resource://kb-reader-paper/';
-const API_BASE = '/kb-reader/api';
+const NS = 'dsh-lectero';
+const LIBRARY_TAB_ID = 'lectero.library';
+const READER_TAB_ID = 'lectero.paper';
+const LIBRARY_TAB_KIND = 'lectero.library';
+const READER_TAB_KIND = 'lectero.paper';
+const ADDRESS_PREFIX = 'dsh-resource://lectero-paper/';
+const API_BASE = '/lectero/api';
 const SCALE = 150 / 72; // 150 dpi 页图 与 72 dpi pdftotext 词框 的坐标换算
 const ZOOM_STEPS = [100, 125, 150, 200, 250, 300, 400];
 const PAGE_ROWS = 120;
@@ -56,7 +56,7 @@ const COLUMN_LABELS = [
 
 const MESSAGES = {
   zh: {
-    library: '论文清单', workspace: '文献阅读', reader: '论文阅读', today: '今日一篇', shuffle: '换一篇',
+    library: '论文清单', workspace: '文献库', reader: '论文阅读', today: '今日一篇', shuffle: '换一篇',
     search: '搜索标题 / 作者 / 标签…', noPapers: '没找到论文', read: '已读', unread: '未读',
     markRead: '标记已读', unmarkRead: '取消已读', guide: '带读卡片', guideRegenerate: '重新生成',
     guideRelated: '库内关联', guideWhat: '讲什么', guideMethod: '方法', guideFindings: '结论',
@@ -92,7 +92,7 @@ const MESSAGES = {
     aiUnavailable: 'AI 不可用：请在 DSH 设置中配置默认模型。', loadError: '加载失败',
     sourceMissing: '无 PDF', page: '页', of: '/', open: '打开', close: '关闭',
     retry: '重试', loading: '加载中…', guideTitle: 'AI 带读', todayPick: '今日推荐',
-    guideEntryHint: '读原文、找那句话在哪一页、随手记笔记',
+    guideEntryHint: 'Lectero · 读原文、找那句话在哪一页、随手记笔记',
     copied: '已复制', askSent: '已发送到会话', addTranslation: '钉到译文',
 
     // ——— redesign additions ———
@@ -116,13 +116,13 @@ const MESSAGES = {
     guideNoAi: '未配置默认模型，暂时无法生成带读。', guideCached: '已缓存',
     pageOfTotal: '共 ', pages: ' 页', openPdf: '原 PDF', copiedToast: '已复制到剪贴板',
     pinToast: '已钉到译文', writebackToast: '已追加到笔记', readToast: '已标记已读',
-    unreadToast: '已标记未读', loadingPapers: '正在扫描知识库…', chars: ' 字',
+    unreadToast: '已标记未读', loadingPapers: '正在扫描文献库…', chars: ' 字',
     figureUnit: ' 图', pageUnit: ' 页', authorMore: ' 等',
     filterReading: '在读', readingAt: '读到 ', readingOf: ' / ', resumedHint: '继续上次进度',
     // ——— 分类导航 / 集合 / 排序分组 ———
-    navCategory: '分类', navExpand: '展开分类', navCollapse: '收起分类', navTree: '知识库目录',
+    navCategory: '分类', navExpand: '展开分类', navCollapse: '收起分类', navTree: '文献库目录',
     navAll: '全部文献', navReading: '正在阅读', navUnread: '未读', navStarred: '核心星标', navUncategorized: '未分类',
-    navFolders: '知识库文件夹', navCollections: '我的集合', navTags: '常用标签', navNoTags: '还没有标签',
+    navFolders: '文献库文件夹', navCollections: '我的集合', navTags: '常用标签', navNoTags: '还没有标签',
     navCollectionsEmpty: '还没有集合', navNoFolderMatch: '这个目录下没有笔记', navNoCollectionMatch: '这个集合还是空的',
     crumbTags: '标签', papersUnit: ' 篇',
     collectionNew: '新建集合', collectionNamePlaceholder: '集合名称', collectionRename: '重命名集合', collectionDelete: '删除集合',
@@ -169,7 +169,7 @@ const MESSAGES = {
     colReliability: '可靠性', colInterpretation: '口径', colDepth: '深度', colSummary: '结论', colRelated: '关联', colRead: '已读',
   },
   en: {
-    library: 'Papers', workspace: 'Reading', reader: 'Reader', today: 'Today’s paper', shuffle: 'Shuffle',
+    library: 'Papers', workspace: 'Library', reader: 'Reader', today: 'Today’s paper', shuffle: 'Shuffle',
     search: 'Search title / author / tag…', noPapers: 'No papers found', read: 'Read', unread: 'Unread',
     markRead: 'Mark read', unmarkRead: 'Mark unread', guide: 'Guide card', guideRegenerate: 'Regenerate',
     guideRelated: 'Related in KB', guideWhat: 'What', guideMethod: 'Method', guideFindings: 'Findings',
@@ -205,7 +205,7 @@ const MESSAGES = {
     aiUnavailable: 'AI unavailable: configure a default model in DSH settings.', loadError: 'Load failed',
     sourceMissing: 'No PDF', page: 'p.', of: '/', open: 'Open', close: 'Close',
     retry: 'Retry', loading: 'Loading…', guideTitle: 'AI guide', todayPick: 'Today’s pick',
-    guideEntryHint: 'Read, find that page, keep notes',
+    guideEntryHint: 'Lectero · read, find that page, keep notes',
     copied: 'Copied', askSent: 'Sent to chat', addTranslation: 'Pin to translations',
 
     totalPrefix: '', totalSuffix: ' papers', filterAll: 'All', filterUnread: 'Unread',
@@ -995,7 +995,7 @@ const CSS_CHUNKS = [`
 
 /* ---------- toast / error ---------- */
 /* ---------- review workbench ---------- */
-/* 「文献阅读」工作台：一个 tab 内横切四个视图（清单 / 检索 / 矩阵 / 笔记）。 */
+/* 「文献库」工作台：一个 tab 内横切四个视图（清单 / 检索 / 矩阵 / 笔记）。 */
 .kbr-ws { background: var(--kbr-surface); }
 .kbr-ws-head {
   flex: 0 0 auto; display: flex; align-items: center; gap: 2px;
@@ -2009,16 +2009,56 @@ function parsePaperAddress(address) {
   try { return rest.split('/').map(decodeURIComponent).join('/'); } catch { return null; }
 }
 
+// localStorage 统一入口：新前缀 dsh-lectero:*；读不到时回退旧前缀
+// dsh-kb-reader:*，并在第一次读到的时候把旧值复制到新 key（不删旧值）。
+// 老用户的书签、阅读偏好、续读进度因此无损迁移。
+const STORAGE_PREFIX = 'dsh-lectero:';
+const LEGACY_STORAGE_PREFIX = 'dsh-kb-reader:';
+
+function readStorage(suffix) {
+  try {
+    const store = window.localStorage;
+    if (!store) return null;
+    const current = store.getItem(STORAGE_PREFIX + suffix);
+    if (current != null) return current;
+    const legacy = store.getItem(LEGACY_STORAGE_PREFIX + suffix);
+    if (legacy == null) return null;
+    try { store.setItem(STORAGE_PREFIX + suffix, legacy); } catch { /* 配额满也先用旧值 */ }
+    return legacy;
+  } catch { return null; }
+}
+
+function writeStorage(suffix, value) {
+  try { window.localStorage?.setItem(STORAGE_PREFIX + suffix, String(value)); } catch { /* 隐私模式/配额满：静默降级 */ }
+}
+
 // 阅读进度先落 localStorage：老版 Host 还不认识 setPage 时也不至于丢进度，
 // 新版 Host 一上线就自然接管（服务器值优先，本地值只补空缺）。
-const PROGRESS_KEY = 'dsh-kb-reader:progress';
+const PROGRESS_SUFFIX = 'progress';
+
+function readProgressMap(raw) {
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    return isRecord(parsed) ? parsed : {};
+  } catch { return {}; }
+}
 
 function readLocalProgress() {
   try {
-    const raw = window.localStorage?.getItem(PROGRESS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return isRecord(parsed) ? parsed : {};
+    const store = window.localStorage;
+    if (!store) return {};
+    const current = readProgressMap(store.getItem(STORAGE_PREFIX + PROGRESS_SUFFIX));
+    // 新旧两份都读，按 at 取更新的：只复制不合并会丢掉旧版本里另一批论文的进度。
+    const legacy = readProgressMap(store.getItem(LEGACY_STORAGE_PREFIX + PROGRESS_SUFFIX));
+    const merged = { ...legacy, ...current };
+    for (const [id, value] of Object.entries(legacy)) {
+      const newer = current[id];
+      if (newer && Number(newer.at) >= Number(value?.at)) merged[id] = newer;
+    }
+    if (Object.keys(merged).length > 0) {
+      try { store.setItem(STORAGE_PREFIX + PROGRESS_SUFFIX, JSON.stringify(merged)); } catch { /* ignore */ }
+    }
+    return merged;
   } catch { return {}; }
 }
 
@@ -2029,7 +2069,7 @@ function writeLocalProgress(id, page) {
   try {
     const all = readLocalProgress();
     all[id] = { page: Math.floor(value), at: Date.now() };
-    window.localStorage?.setItem(PROGRESS_KEY, JSON.stringify(all));
+    writeStorage(PROGRESS_SUFFIX, JSON.stringify(all));
   } catch { /* 隐私模式/配额满：静默降级到服务器侧 */ }
 }
 

@@ -1,7 +1,7 @@
 /**
- * dsh-kb-reader — Host 入口。
+ * dsh-lectero — Host 入口。
  * 在既有 ~/dsh/knowledge_base 上做「AI 带读 + 原文可溯」的右栏阅读器。
- * 库只读；插件自有状态在 ${DSH_HOME:-~/.dsh}/kb-reader/。
+ * 库只读；插件自有状态在 ${DSH_HOME:-~/.dsh}/lectero/。
  */
 
 import fs from 'node:fs';
@@ -13,11 +13,14 @@ import { createAi } from './lib/ai.js';
 import { registerRoutes } from './lib/routes.js';
 import { registerTools } from './lib/tools.js';
 
-const NAME = 'dsh-kb-reader';
+const NAME = 'dsh-lectero';
 
 function resolveKbPath(config = {}) {
+  // LECTERO_LIB_PATH 是新变量；KB_READER_KB 是旧名，老配置继续能启动。
   const candidates = [
+    process.env.LECTERO_LIB_PATH,
     process.env.KB_READER_KB,
+    config.libPath,
     config.kbPath,
     '~/dsh/knowledge_base',
     path.join(os.homedir(), 'dsh', 'knowledge_base'),
@@ -32,10 +35,23 @@ function resolveKbPath(config = {}) {
   return path.join(os.homedir(), 'dsh', 'knowledge_base');
 }
 
-function resolveDataDir(config = {}) {
+/**
+ * 数据目录：新装默认 ${DSH_HOME:-~/.dsh}/lectero；
+ * 如果新目录还不存在、而旧版 kb-reader 目录存在，就继续复用旧目录，
+ * 保证标注、笔记、进度、集合一个都不丢（不自动搬移，用户以后想搬再搬）。
+ */
+function resolveDataDir(config = {}, logger) {
   const home = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
-  const base = config.dataDir || path.join(home, NAME.replace(/^dsh-/, ''));
-  return path.resolve(String(base).replace(/^~(?=\/)/, os.homedir()));
+  if (config.dataDir) {
+    return path.resolve(String(config.dataDir).replace(/^~(?=\/)/, os.homedir()));
+  }
+  const current = path.resolve(path.join(home, 'lectero'));
+  const legacy = path.resolve(path.join(home, 'kb-reader'));
+  if (!fs.existsSync(current) && fs.existsSync(legacy)) {
+    if (logger?.info) logger.info(`[${NAME}] 复用旧数据目录 ${legacy}（升级自 dsh-kb-reader，数据保持原位）`);
+    return legacy;
+  }
+  return current;
 }
 
 export function apply(ctx, config = {}) {
@@ -46,7 +62,7 @@ export function apply(ctx, config = {}) {
   const logger = ctx.logger || console;
 
   const kbPath = resolveKbPath(config);
-  const dataDir = resolveDataDir(config);
+  const dataDir = resolveDataDir(config, logger);
   try { fs.mkdirSync(dataDir, { recursive: true }); } catch { /* logger below */ }
   if (logger?.info) logger.info(`[${NAME}] kbPath=${kbPath} dataDir=${dataDir}`);
 
@@ -109,5 +125,8 @@ export function apply(ctx, config = {}) {
     try { state.flush(); } catch { /* ignore */ }
   };
 }
+
+// 导出解析函数给测试/排障用：升级兼容（旧环境变量、旧数据目录）在这里可单测。
+export { NAME, resolveKbPath, resolveDataDir };
 
 export default { apply, name: NAME };

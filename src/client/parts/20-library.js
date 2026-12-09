@@ -1,18 +1,18 @@
 // ===========================================================================
-// 20-library — 「文献阅读」右侧栏 tab 的清单视图。
+// 20-library — 「文献库」右侧栏 tab 的清单视图。
 //
 // 结构（自上而下）：
-//   搜索 → 分类导航（智能视图 / 知识库文件夹树 / 我的集合 / 标签云，可折叠）
+//   搜索 → 分类导航（智能视图 / 文献库文件夹树 / 我的集合 / 标签云，可折叠）
 //   → 今日一篇 → 排序/分组 → 按年份或目录分组的清单。
 //
-// 分类导航区的存在理由：笔记目录是知识库自己的结构（只读，不能改），
+// 分类导航区的存在理由：笔记目录是文献库自己的结构（只读，不能改），
 // 集合是用户私有的多对多归类（写 state.json），标签来自题录。三者叠在一起，
 // 才是 Zotero 那种「按课题找文献」的体感；窄侧栏一列放不下，所以可折叠。
 // ===========================================================================
 
 // —— 纯函数：目录树 / 集合树 / 排序 / 分组 --------------------------------
 
-/** 论文笔记所在目录（相对知识库），'' 表示没有笔记路径。 */
+/** 论文笔记所在目录（相对文献库），'' 表示没有笔记路径。 */
 function paperNoteDir(paper) {
   const notePath = String(paper?.notePath || '').replace(/\\/g, '/');
   if (!notePath) return '';
@@ -158,7 +158,7 @@ function nextGroupMode(mode) {
 
 function WorkspaceTitle({ t }) {
   // title slot 的注入依赖 DSH 版本；拿不到 t 时回退到默认文案而不是抛错。
-  return h('span', null, typeof t === 'function' ? t('workspace') : '文献阅读');
+  return h('span', null, typeof t === 'function' ? t('workspace') : '文献库');
 }
 
 function LibraryToolbar({ t, value, onChange }) {
@@ -262,7 +262,7 @@ function NavSection({ title, action, children, className }) {
     children);
 }
 
-/** 知识库文件夹树：纯自动生成，点一下按笔记目录过滤。 */
+/** 文献库文件夹树：纯自动生成，点一下按笔记目录过滤。 */
 function FolderTree({ t, papers, selectedPath, closedFolders, onToggleFolder, onPickFolder }) {
   const tree = kbrUseMemo(() => buildFolderTree(papers), [papers]);
   const rows = kbrUseMemo(() => flattenFolderTree(tree), [tree]);

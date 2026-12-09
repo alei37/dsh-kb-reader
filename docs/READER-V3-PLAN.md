@@ -3,7 +3,7 @@
 > 状态：规划 + V3.0 已实施（2026-12-09 凌晨）。
 > 输入：v2 的验收记录（`docs/READER-V2.md`）、Zotero Reader、PDF.js viewer、
 > Sioyek、Okular、SumatraPDF、MuPDF 的官方文档/源码。
-> 约束：不重启 DSH；Host `index.js` / `lib/**` 冻结；知识库只读；
+> 约束：不重启 DSH；Host `index.js` / `lib/**` 冻结；文献库只读；
 > 340 / 400 / 620px 侧栏；PDF.js 6.3.289；无网络依赖。
 
 ## 1. 结论先行
@@ -165,7 +165,7 @@ spread、presentation、OCR、ink/自由手写、表单、PDF 写回、跨设备
 代码：
 
 - `src/client/parts/44-reader-bookmarks.js`：`readBookmarks` / `writeBookmarks`、
-  `BookmarkPanel`；按 paper 的 `dsh-kb-reader:bookmarks:<id>` 存 localStorage；
+  `BookmarkPanel`；按 paper 的 `dsh-lectero:bookmarks:<id>` 存 localStorage；
   同页更新而不是重复；最多 40 条；最近位置最多 6 条。
 - `src/client/parts/43-reader-v2.js`：`pageLabels` 状态与 `doc.getPageLabels()`；
   `pageLabelAt` / `resolvePageLabel`；`PdfPageInput` 显示/接受印刷标签；

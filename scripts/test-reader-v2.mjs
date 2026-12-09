@@ -125,6 +125,13 @@ assert.equal(mergePrefs({}, { scrollMode: false, zoomMode: 'custom', zoomPct: 15
 assert.equal(mergePrefs({}, { zoomMode: 'custom', zoomPct: 150 }).zoomPct, 150);
 assert.equal(mergePrefs({ dark: true }, {}).dark, true);
 
+// 旧前缀的阅读偏好/书签要能无损迁移到 dsh-lectero:*。
+store.set('dsh-kb-reader:reader:global', JSON.stringify({ scrollMode: false, dark: true, zoomPct: 88 }));
+const migratedGlobal = readGlobalPrefs();
+assert.equal(migratedGlobal.scrollMode, false, 'legacy reader prefs should be readable');
+assert.equal(migratedGlobal.dark, true);
+assert.ok(store.has('dsh-lectero:reader:global'), 'legacy reader prefs should be copied to the new key');
+
 writeGlobalPrefs({ scrollMode: false, zoomPct: 125 });
 const globalRoundTrip = readGlobalPrefs();
 assert.equal(globalRoundTrip.scrollMode, false);
@@ -142,6 +149,11 @@ assert.equal(bm[0].page, 1);
 assert.equal(bm[0].label, '');
 assert.equal(bm[1].label, 'methods');
 assert.equal(readBookmarks('missing').length, 0);
+store.set('dsh-kb-reader:bookmarks:legacy-paper', JSON.stringify([{ page: 5, label: 'old', createdAt: 1 }]));
+const migratedBookmarks = readBookmarks('legacy-paper');
+assert.equal(migratedBookmarks.length, 1, 'legacy bookmarks should be readable');
+assert.equal(migratedBookmarks[0].label, 'old');
+assert.ok(store.has('dsh-lectero:bookmarks:legacy-paper'), 'legacy bookmarks should migrate to the new key');
 assert.equal(joinItems([{ str: 'FAST' }, { str: 'TRACK' }, { str: 'PAPER' }]), 'FAST TRACK PAPER');
 assert.equal(joinItems([{ str: '剪切' }, { str: '波' }]), '剪切波');
 assert.equal(joinItems([{ str: 'F' }, { str: 'A' }, { str: 'S' }, { str: 'T' }]), 'FAST');

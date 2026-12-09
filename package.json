@@ -1,8 +1,8 @@
 {
-  "name": "dsh-kb-reader",
-  "version": "0.3.2",
+  "name": "dsh-lectero",
+  "version": "0.4.0",
   "license": "MIT",
-  "description": "在 DSH 原生右侧栏里阅读已有文献知识库（PDF/文本/图页），AI 带读、划词翻译、引用回原页、带页码写回笔记。",
+  "description": "在 DSH 原生右侧栏里管理与精读本地文献库（PDF/文本/图页），支持 AI 带读、划词翻译、批注高亮与综述证据矩阵。",
   "type": "module",
   "main": "./index.js",
   "icon": "./icon.svg",
@@ -51,13 +51,14 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/alei37/dsh-kb-reader.git"
+    "url": "https://github.com/alei37/dsh-lectero.git"
   },
-  "homepage": "https://github.com/alei37/dsh-kb-reader#readme",
+  "homepage": "https://github.com/alei37/dsh-lectero#readme",
   "bugs": {
-    "url": "https://github.com/alei37/dsh-kb-reader/issues"
+    "url": "https://github.com/alei37/dsh-lectero/issues"
   },
   "keywords": [
+    "lectero",
     "dsh-plugin",
     "pdf",
     "pdfjs",

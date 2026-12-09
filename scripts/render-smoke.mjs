@@ -252,7 +252,7 @@ const window = {
   innerWidth: 1440,
   __ModuleLoader__: {
     load({ id, factory }) {
-      if (id !== 'dsh-kb-reader') throw new Error(`unexpected module id: ${id}`);
+      if (id !== 'dsh-lectero') throw new Error(`unexpected module id: ${id}`);
       window.captured = factory(() => React);
     },
   },
@@ -355,8 +355,8 @@ const ctx = {
 loaded.apply(ctx);
 
 const components = new Map(registrations.bodies.map((body) => [body.options.key, body.component]));
-// 侧栏只注册一个「文献阅读」body，其余面板从 internals 里取。
-const panels = window.__dshKbReaderInternals.panels;
+// 侧栏只注册一个「文献库」body，其余面板从 internals 里取。
+const panels = window.__dshLecteroInternals.panels;
 const WorkspacePanel = panels.WorkspacePanel;
 const LibraryPanel = panels.LibraryPanel;
 const ReaderBody = panels.ReaderBody;
@@ -506,7 +506,7 @@ function makeFace() {
       forward: [{ id: 'p-old', title: 'Three-dimensional relocation', year: 2020, reliability: 'verified' }],
       syntheses: [],
     }; },
-    paperThumbUrl: (id, page, width) => '/kb-reader/api/papers/' + id + '/thumb?page=' + page + '&width=' + width,
+    paperThumbUrl: (id, page, width) => '/lectero/api/papers/' + id + '/thumb?page=' + page + '&width=' + width,
     updateNote: async (id, patch) => { calls.push(['updateNote', id, patch]); return { id, text: patch.text, tags: [] }; },
     deleteNote: async (id) => { calls.push(['deleteNote', id]); return { id, deleted: true }; },
   };
@@ -518,6 +518,8 @@ const t = (key) => {
 };
 
 // ------------------------------------------------------------ library renders
+// 旧版前缀的进度数据：升级后第一次读清单应该自动迁移到 dsh-lectero:*。
+window.localStorage.setItem('dsh-kb-reader:progress', JSON.stringify({ 'p-legacy': { page: 7, at: 123 } }));
 let html = await render(createElement(LibraryPanel, { t, ...makeFace() }));
 
 assert.ok(html.includes('kbr-root'), 'library root missing');
@@ -535,7 +537,7 @@ assert.ok(html.includes('kbr-badge-read'), 'reading progress badge missing');
 assert.ok(html.includes('读到 5 / 12'), 'progress text should show page 5 of 12');
 assert.ok(html.includes('读到 3 / 9'), 'state-based progress should be merged in as fallback');
 
-// 分类导航：智能视图 / 知识库文件夹树 / 我的集合 / 标签云。
+// 分类导航：智能视图 / 文献库文件夹树 / 我的集合 / 标签云。
 assert.ok(html.includes('kbr-nav'), 'category nav missing');
 assert.ok(html.includes('kbr-crumb'), 'breadcrumb missing');
 const navRow = (label) => findByClass('kbr-nav-row').find((node) => String(node.props.title || '') === label);
@@ -543,7 +545,7 @@ const smartRows = findByClass('kbr-nav-row').filter((node) => (
   ['全部文献', '正在阅读', '未读', '核心星标', '未分类'].includes(String(node.props.title || ''))
 ));
 assert.equal(smartRows.length, 5, 'expected 5 smart views');
-assert.ok(html.includes('知识库文件夹'), 'folder section missing');
+assert.ok(html.includes('文献库文件夹'), 'folder section missing');
 assert.ok(html.includes('我的集合'), 'collections section missing');
 assert.ok(html.includes('构造地质'), 'collection name missing');
 assert.ok(navRow('topic'), 'folder tree should expose the topic directory');
@@ -574,7 +576,7 @@ html = await update();
 assert.ok(html.includes('Three-dimensional relocation'), 'child collection filter missing');
 assert.ok(!html.includes('季风区地下水补给'), 'child collection must not leak parent members');
 
-// 知识库文件夹过滤：按 notePath 的目录前缀。
+// 文献库文件夹过滤：按 notePath 的目录前缀。
 navRow('region').props.onClick();
 html = await update();
 assert.ok(html.includes('Three-dimensional relocation'), 'folder filter missing');
@@ -725,7 +727,7 @@ assert.ok(html.includes('kbr-toast'), 'toast should appear after toggle');
 
 // 跨 tab 状态同步：阅读器翻页 / 标记已读 / 星标后走 kbrBus 推给清单，
 // 切回清单不该再等一次 /papers 刷新。
-const bus = window.__dshKbReaderInternals.bus;
+const bus = window.__dshLecteroInternals.bus;
 assert.ok(bus && typeof bus.emit === 'function', 'state bus missing from internals');
 const rowNode = (fragment) => findByClass('kbr-row').find((node) => String(node.props.title || '').includes(fragment));
 
@@ -770,7 +772,7 @@ html = await render(createElement(ReaderBody, { t, useTabInfo: tabInfo, ...makeF
 assert.ok(html.includes('kbr-toolbar'), 'toolbar missing');
 assert.ok(html.includes('kbr-stage'), 'stage missing');
 assert.ok(html.includes('kbr-page-inner'), 'page container missing');
-assert.ok(html.includes('/kb-reader/api/papers/p-new/figure?page=1'), 'figure url missing');
+assert.ok(html.includes('/lectero/api/papers/p-new/figure?page=1'), 'figure url missing');
 assert.ok(html.includes('kbr-w'), 'word layer missing');
 assert.ok(html.includes('kbr-guide'), 'guide card missing');
 // The guide defaults to collapsed — one click must reveal its four rows.
@@ -981,7 +983,11 @@ assert.ok(!/class="kbr-w[^"]*\bhit\b/.test(html), 'hit highlight should be clear
 assert.ok(!html.includes('已回到上次读到'), 'should not claim resume without saved progress');
 
 // 续读的本地兜底：翻页后 localStorage 里必须留下一份进度。
-const savedRaw = window.localStorage.getItem('dsh-kb-reader:progress');
+// 升级兼容：旧前缀进度在第一次读清单时被复制到新前缀，旧值保留。
+const migratedProgress = JSON.parse(window.localStorage.getItem('dsh-lectero:progress') || '{}');
+assert.equal(migratedProgress['p-legacy']?.page, 7, 'legacy progress should migrate to dsh-lectero:*');
+assert.ok(window.localStorage.getItem('dsh-kb-reader:progress'), 'legacy progress should be kept');
+const savedRaw = window.localStorage.getItem('dsh-lectero:progress');
 assert.ok(savedRaw, 'progress should be cached in localStorage');
 const savedAll = JSON.parse(savedRaw);
 assert.ok(Object.keys(savedAll).length > 0, 'local progress map should be non-empty');
@@ -1280,7 +1286,7 @@ await update();
 assert.ok(calls.some((call) => call[0] === 'deleteNote'), 'deleteNote was not called');
 
 // ------------------------------------------------ PDF v2 toolbar & selection bubble
-const pdfParts = window.__dshKbReaderInternals.pdf || {};
+const pdfParts = window.__dshLecteroInternals.pdf || {};
 const PdfToolbar = pdfParts.PdfToolbar;
 const PdfSelectionBubble = pdfParts.PdfSelectionBubble;
 assert.ok(PdfToolbar && PdfSelectionBubble, 'pdf v2 components not exported');

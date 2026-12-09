@@ -51,7 +51,7 @@ const STYLE_BLOCK = `
 
 const INTERNALS = `
     if (typeof window !== 'undefined') {
-      window.__dshKbReaderInternals = {
+      window.__dshLecteroInternals = {
         messages: MESSAGES,
         parsePaperAddress,
         paperAddress,
@@ -64,6 +64,8 @@ const INTERNALS = `
         // PDF 阅读器的纯 UI 组件：渲染冒烟测试直接挂载，不必造 PDF 引擎。
         pdf: { PdfToolbar, PdfSelectionBubble },
       };
+      // 旧名字保留一个版本：外部书签/脚本还引用 __dshKbReaderInternals 时不至于炸。
+      try { window.__dshKbReaderInternals = window.__dshLecteroInternals; } catch { /* ignore */ }
     }
 `;
 
@@ -75,7 +77,7 @@ const FOOTER = `
 
 function banner(files) {
   const list = files.map((file) => ` *   ${file}`).join('\n');
-  return `/* dsh-kb-reader — generated Client half. Do not edit by hand.
+  return `/* dsh-lectero — generated Client half. Do not edit by hand.
  *
  * Sources concatenated by scripts/build-client.mjs:
 ${list}
@@ -117,7 +119,7 @@ async function main() {
     .join('');
   const output = `${banner(files)}
 window.__ModuleLoader__.load({
-  id: 'dsh-kb-reader',
+  id: 'dsh-lectero',
   factory(require) {
     'use strict';
     const React = require('react');

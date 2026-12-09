@@ -97,7 +97,7 @@ function createKbrFace(ctx, t) {
         return res;
       }),
     // --- 自定义集合（Zotero Collections） ---
-    // 集合归属只写 state.json：知识库本身仍然只读。
+    // 集合归属只写 state.json：文献库本身仍然只读。
     listCollections: () => getJson(API_BASE + '/collections'),
     createCollection: (payload) => post(API_BASE + '/collections', payload || {}),
     updateCollection: (id, patch) => requestJson(API_BASE + '/collections', {
@@ -125,7 +125,7 @@ function createKbrFace(ctx, t) {
         id, page, note, text,
         expectedMtime: state?.paperMtimes?.[id] ?? 0,
       })),
-    // 只剩一个「文献阅读」tab 了，检索/矩阵/笔记都是它里面的视图，
+    // 只剩一个「文献库」tab 了，检索/矩阵/笔记都是它里面的视图，
     // 所以这里不再开新 tab，只是把那个 tab 摆到前台。
     openReview: () => {
       if (ctx.sidebarRightTabs?.openTab) {
@@ -233,10 +233,10 @@ function buildRegistration() {
           id: LIBRARY_TAB_ID,
           kind: LIBRARY_TAB_KIND,
           title: () => t('library'),
-          // 侧栏入口只留一个「文献阅读」：以前是「论文清单 + 综述工作面」两张卡片，
+          // 侧栏入口只留一个「文献库」：以前是「论文清单 + 综述工作面」两张卡片，
           // 第一眼分不清该点哪个。现在一张卡片进来，三个面板在 tab 内横切。
           guide: [{
-            id: 'kb-reader-library',
+            id: 'lectero-library',
             order: 42,
             title: () => t('workspace'),
             description: () => t('guideEntryHint'),

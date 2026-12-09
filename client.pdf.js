@@ -1,8 +1,8 @@
-/* PDF.js engine chunk for dsh-kb-reader — extracted from the DSH document-preview build (PDF.js 6.3.289, Apache-2.0).
+/* PDF.js engine chunk for dsh-lectero — extracted from the DSH document-preview build (PDF.js 6.3.289, Apache-2.0).
  * Loaded lazily by client.js through require.async('./client.pdf.js').
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-kb-reader',
+  id: 'dsh-lectero',
   chunk: 'client.pdf.js',
   factory(require) {
     var module = { exports: {} };

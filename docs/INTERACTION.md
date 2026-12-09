@@ -1,4 +1,4 @@
-# dsh-kb-reader 交互定稿
+# Lectero（dsh-lectero）交互定稿
 
 > 状态：**交互已定稿（2026-11-25）**。本文是后续实现的唯一事实源。
 > 目标：在 DSH 原生界面里，每天 AI 辅助读一篇库内文献，能划词翻译、能引用回原页、能随手记下自己的想法并按主题找回——**不新建页面、不复制文献库、不代写**。
@@ -33,7 +33,7 @@
 
 - **主会话区不动**：还是用户平时跟 DSH 聊天的那个 session，不接管、不替换。
 - **右侧栏两个原生 tab**：
-  - `文献阅读`（guide tab，来自 `sidebarRightTabs.register({ guide: [...] })`）：侧栏只有这一张入口卡。内部横切四个视图——清单 / 检索 / 矩阵 / 笔记，选区（picked ids）提在容器这一层，跨视图保留。它不按 id 分实例：选区要跨视图累积，分实例就切碎了。
+  - `文献库`（guide tab，来自 `sidebarRightTabs.register({ guide: [...] })`）：侧栏只有这一张入口卡。内部横切四个视图——清单 / 检索 / 矩阵 / 笔记，选区（picked ids）提在容器这一层，跨视图保留。它不按 id 分实例：选区要跨视图累积，分实例就切碎了。
   - `论文阅读`（阅读 tab，`sidebar.right.pane.tab` slot + `sidebarRightTabs.register`）：PDF 阅读器本体，复用文档预览式注册。
 - **带读卡片 + 问答**不再单独造右面板：带读卡片折叠在阅读 tab 顶部；「问 AI」走 Agentero 那套 `conversation.send(text)`，把选区 + 页码丢进当前 tab 绑定的 DSH session，答案自然出现在中间。
 
@@ -68,7 +68,7 @@
 8. 有想法 → 点「记笔记」→ 填你自己的话（可加标签）→ 存进插件笔记本，页码与原文自动带上。
    8b. 值得留档到 Markdown 的话，再点弹窗里的「追加到库笔记」→ 追加到 `## AI 助读摘录`；若含数字，提示"请回渲染页核对后登记到核对表"。
 9. 关闭前标记已读 → 明天「今日一篇」自动换下一篇。
-**写综述时（切「文献阅读」里的检索 / 矩阵 / 笔记视图）：**
+**写综述时（切「文献库」里的检索 / 矩阵 / 笔记视图）：**
 
 10. 在检索面板搜主题词，命中精确到页——「那句话到底在哪一页」这一步，靠的是逐页 BM25，不是猜。
 11. 切矩阵面板把十几篇摆成一张表（年份 / 方法 / 数据类型 / 可靠性 / 结论摘要），必要时导出 CSV / BibTeX 进本地稿子。
@@ -117,7 +117,7 @@ selection = {
 - 清单 tab 显示已读标记 + 「今日一篇」：取第一篇未读，带「换一篇」（随机跳过）。
 
 ### 5.8 阅读进度（续读）
-- 翻页即记：本地 localStorage 立刻写一份（`dsh-kb-reader:progress`），上报 Host 走 `POST /state {op:'setPage'}`，节流 800ms。
+- 翻页即记：本地 localStorage 立刻写一份（`dsh-lectero:progress`），上报 Host 走 `POST /state {op:'setPage'}`，节流 800ms。
 - 打开论文时若 URL/params 没指定页码，读回上次页码（≥2 才跳，第 1 页不提示），并在阅读器里弹一行「已回到上次读到的第 N 页」。
 - 清单每行右侧显示「读到 n / N」（`progressPage` ≥2 才显示，N = max(textPages, figureCount)），点这一行直接带着该页码打开阅读器。
 - 筛选 chips 中的「在读」= `progressPage >= 2 且未标记已读`。
@@ -134,7 +134,7 @@ selection = {
 - 工具条与词层整体不渲染（没有页可翻），避免出现 100% 缩放的假页面。
 
 
-### 5.11 文献阅读里的检索 / 矩阵 / 笔记（视图，不是 tab）
+### 5.11 文献库里的检索 / 矩阵 / 笔记（视图，不是 tab）
 
 三块面板共享两个公共状态：`topic`（这一节的标题）与 `picked`（选中的论文 id 集合）。
 
@@ -284,6 +284,6 @@ Host 侧参考（本仓 `dsh-flowchart/index.js`）：`ctx.inject(['webServer'],
 
 ## 9. 待确认（进入实现前）
 
-- 插件名 / 目录名：暂定 `dsh-kb-reader`（本目录）。
+- 插件名：**Lectero**（包名 `dsh-lectero`；开发目录仍叫 `dsh-kb-reader`）。
 - 文献库路径：暂定 `~/dsh/knowledge_base`，做成可配置项。
 - 翻译模型：用 DSH host 配置的 `llm` / `agentDefaultModel`（参考 `dsh-english-coach/lib/ai.js` 的取法）。

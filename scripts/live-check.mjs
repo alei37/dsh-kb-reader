@@ -6,9 +6,24 @@
  * 换成最小替身，走的是完全相同的代码路径。
  */
 import http from 'node:http';
+import fs from 'node:fs';
 import { apply } from '../index.js';
 
-const kbPath = process.env.KB_PATH || '/home/ljl/dsh/knowledge_base';
+// 0.4.0 品牌/包名回归：包清单、路由前缀、tab 标识必须是 Lectero 的新名字。
+const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+if (pkg.name !== 'dsh-lectero') throw new Error('unexpected package name: ' + pkg.name);
+if (pkg.repository?.url !== 'https://github.com/alei37/dsh-lectero.git') throw new Error('repository url not updated');
+const sharedSource = fs.readFileSync(new URL('../src/client/parts/10-shared.js', import.meta.url), 'utf8');
+for (const needle of [
+  "const LIBRARY_TAB_KIND = 'lectero.library';",
+  "const READER_TAB_KIND = 'lectero.paper';",
+  "const ADDRESS_PREFIX = 'dsh-resource://lectero-paper/';",
+  "const API_BASE = '/lectero/api';",
+]) {
+  if (!sharedSource.includes(needle)) throw new Error('client identifier missing: ' + needle);
+}
+
+const kbPath = process.env.LECTERO_LIB_PATH || process.env.KB_PATH || '/home/ljl/dsh/knowledge_base';
 const registrations = [];
 
 const fakeCtx = {
@@ -28,9 +43,10 @@ const fakeCtx = {
   },
 };
 
-apply(fakeCtx, { kbPath });
+apply(fakeCtx, { libPath: kbPath });
 if (registrations.length !== 1) throw new Error('expected one route registration, got ' + registrations.length);
 const { path: prefix, handler } = registrations[0];
+if (prefix !== '/lectero/api') throw new Error('unexpected route prefix: ' + prefix);
 
 const server = http.createServer((req, res) => handler(req, res));
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -39,7 +55,7 @@ const base = `http://127.0.0.1:${server.address().port}${prefix}`;
 async function call(method, path, body) {
   const res = await fetch(base + path, {
     method,
-    headers: { 'content-type': 'application/json', 'x-kb-reader': '1' },
+    headers: { 'content-type': 'application/json', 'x-lectero': '1' },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await res.text();
@@ -103,7 +119,7 @@ out.findNoMatch = { status: findZero.status, total: findZero.json?.data?.total }
 
 // 缩略图是二进制，call() 走 JSON 解析拿不到，得单独抓一次字节。
 const thumbUrl = base + '/papers/' + encodeURIComponent('1988-kaneshima-shear-wave-splitting-geothermal-area-japan') + '/thumb?page=1&width=96';
-const thumbRes = await fetch(thumbUrl, { headers: { 'x-kb-reader': '1' } });
+const thumbRes = await fetch(thumbUrl, { headers: { 'x-lectero': '1' } });
 const thumbBytes = Buffer.from(await thumbRes.arrayBuffer());
 out.thumb = {
   status: thumbRes.status,

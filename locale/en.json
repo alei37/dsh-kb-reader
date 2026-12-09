@@ -1,4 +1,8 @@
 {
+  "pluginName": "Lectero",
+  "pluginDisplayName": "Library",
+  "workspace": "Library",
+  "pluginDescription": "Manage and close-read a local literature library (PDFs, text pages, figures) inside DSH’s native right sidebar, with AI guides, selection translation, annotations and an evidence matrix.",
   "library": "Paper Library",
   "reader": "Paper Reader",
   "today": "Today's paper",

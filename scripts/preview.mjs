@@ -37,7 +37,7 @@ const window = {
   innerWidth: 1280,
   __ModuleLoader__: {
     load({ id, factory }) {
-      if (id !== 'dsh-kb-reader') throw new Error(`unexpected module id: ${id}`);
+      if (id !== 'dsh-lectero') throw new Error(`unexpected module id: ${id}`);
       window.captured = factory(() => React);
     },
   },
@@ -89,8 +89,8 @@ const ctx = {
 };
 window.captured.apply(ctx);
 const components = new Map(registrations.bodies.map((body) => [body.options.key, body.component]));
-// 侧栏只注册一个「文献阅读」body，其余面板从 internals 里取。
-const panels = window.__dshKbReaderInternals.panels;
+// 侧栏只注册一个「文献库」body，其余面板从 internals 里取。
+const panels = window.__dshLecteroInternals.panels;
 const WorkspacePanel = panels.WorkspacePanel;
 const LibraryPanel = panels.LibraryPanel;
 const ReaderBody = panels.ReaderBody;
@@ -240,7 +240,7 @@ function makeFace() {
         { page: 3, count: 1, snippet: '…anisotropy parameters are listed in Table 2 for comparison with previous studies…' },
       ],
     }),
-    paperThumbUrl: (id, page, width) => '/kb-reader/api/papers/' + id + '/thumb?page=' + page + '&width=' + width,
+    paperThumbUrl: (id, page, width) => '/lectero/api/papers/' + id + '/thumb?page=' + page + '&width=' + width,
     paperRelated: async (id) => ({
       id,
       title: 'Tengchong 3-D relocation',
@@ -358,7 +358,7 @@ function makeRealFace() {
 function withRealFigure(html) {
   const uri = realPageDataUrl();
   if (!uri) return html;
-  return html.replace(/\/kb-reader\/api\/papers\/[^"]*\/figure\?page=\d+/g, uri);
+  return html.replace(/\/lectero\/api\/papers\/[^"]*\/figure\?page=\d+/g, uri);
 }
 
 // ------------------------------------------------------------- mock page image
@@ -387,7 +387,7 @@ ${lines.join('\n')}
 function withMockFigure(html) {
   const svg = mockPageSvg(612, 792);
   const dataUri = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-  return html.replace(/\/kb-reader\/api\/papers\/[^"]*\/figure\?page=\d+/g, dataUri);
+  return html.replace(/\/lectero\/api\/papers\/[^"]*\/figure\?page=\d+/g, dataUri);
 }
 
 // ------------------------------------------------------------------- documents
@@ -704,7 +704,7 @@ async function main() {
     loadPapers: () => new Promise(() => {}),
   }))).markup + '';
 
-  // 「文献阅读」工作台：清单 / 检索 / 矩阵 / 笔记四个视图各截一张。
+  // 「文献库」工作台：清单 / 检索 / 矩阵 / 笔记四个视图各截一张。
   // 侧栏里看到的就是这个组件，内层 tab 条是收起的（视图由外层切）。
   const wsTree = () => createElement(WorkspacePanel, { t, ...makeReviewFace(), openPaper: () => {} });
   const wsTab = (findByClass, label) => findByClass('kbr-ws-tab').find((node) => {

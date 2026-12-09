@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { isValidId, parseFrontmatter, parseTextPages } from '../lib/kb.js';
 import { createState } from '../lib/state.js';
 import { registerRoutes, parseWordBBox, ROUTE_PREFIX } from '../lib/routes.js';
+import { apply, NAME, resolveDataDir, resolveKbPath } from '../index.js';
 import {
   bibKey, buildMatrix, firstAuthorName, reviewHealth, snowball, toBibtex, toCsv, toMarkdown,
 } from '../lib/review.js';
@@ -130,6 +131,7 @@ async function main() {
   };
   const dispose = registerRoutes({ webServer, service: { kbPath, state, ai, scanCache }, logger: console });
   assert.equal(webServer.routes.length, 1);
+  assert.equal(ROUTE_PREFIX, '/lectero/api', 'route prefix should be /lectero/api');
   assert.equal(webServer.routes[0].path, ROUTE_PREFIX);
 
   const base = ROUTE_PREFIX;
@@ -342,7 +344,7 @@ async function main() {
   assert.equal(res.json.error.code, 'not_found');
 
   // -- collections HTTP ------------------------------------------------------
-  // 集合 = 只读知识库之上的一层私有归类：树 + 多对多，删集合不删文献。
+  // 集合 = 只读文献库之上的一层私有归类：树 + 多对多，删集合不删文献。
   res = await call(row, 'GET', base + '/collections');
   assert.equal(res.json.ok, true);
   assert.deepEqual(res.json.data.collections, []);
@@ -579,6 +581,73 @@ async function main() {
   assert.equal(res.json.error.code, 'not_found');
 
   dispose();
+
+  // -- 升级兼容：旧环境变量 / 旧数据目录仍在，但要给新名字让路 -------------
+  assert.equal(NAME, 'dsh-lectero');
+  const envSaved = {
+    LECTERO_LIB_PATH: process.env.LECTERO_LIB_PATH,
+    KB_READER_KB: process.env.KB_READER_KB,
+    DSH_HOME: process.env.DSH_HOME,
+  };
+  try {
+    const libNew = path.join(tmp, 'lib-new');
+    const libOld = path.join(tmp, 'lib-old');
+    const libCfg = path.join(tmp, 'lib-cfg');
+    fs.mkdirSync(libNew, { recursive: true });
+    fs.mkdirSync(libOld, { recursive: true });
+    fs.mkdirSync(libCfg, { recursive: true });
+
+    // 环境变量优先级：LECTERO_LIB_PATH > KB_READER_KB > config.libPath > config.kbPath
+    process.env.LECTERO_LIB_PATH = libNew;
+    process.env.KB_READER_KB = libOld;
+    assert.equal(resolveKbPath({ kbPath: libCfg }), libNew, 'LECTERO_LIB_PATH must win');
+    delete process.env.LECTERO_LIB_PATH;
+    assert.equal(resolveKbPath({ kbPath: libCfg }), libOld, 'KB_READER_KB should still work');
+    delete process.env.KB_READER_KB;
+    assert.equal(resolveKbPath({ libPath: libCfg, kbPath: libOld }), libCfg, 'config.libPath should win over kbPath');
+    assert.equal(resolveKbPath({ kbPath: libOld }), libOld, 'config.kbPath should still work');
+
+    // 数据目录：新装用 lectero；新目录不存在但旧 kb-reader 存在时复用旧目录并打日志。
+    const home = path.join(tmp, 'dsh-home');
+    fs.mkdirSync(home, { recursive: true });
+    process.env.DSH_HOME = home;
+    assert.equal(resolveDataDir({}, console), path.join(home, 'lectero'), 'default dir should be lectero');
+    fs.mkdirSync(path.join(home, 'kb-reader'), { recursive: true });
+    const infos = [];
+    assert.equal(resolveDataDir({}, { info: (message) => infos.push(message) }),
+      path.join(home, 'kb-reader'), 'legacy kb-reader dir should be reused');
+    assert.ok(infos.some((message) => message.includes('kb-reader')), 'legacy data dir reuse should log info');
+    fs.mkdirSync(path.join(home, 'lectero'), { recursive: true });
+    assert.equal(resolveDataDir({}, console), path.join(home, 'lectero'),
+      'existing lectero dir should win over legacy');
+    assert.equal(resolveDataDir({ dataDir: path.join(tmp, 'custom-data') }, console),
+      path.join(tmp, 'custom-data'), 'config.dataDir should still win');
+
+    // apply() 的 tab 注册与旧别名：用最小 ctx 装一次，确认注册的 route 前缀是新名字。
+    const seen = [];
+    const fakeCtx = {
+      logger: { info: () => {}, warn: () => {} },
+      inject(deps, factory) {
+        if (deps.includes('webServer')) {
+          factory({ get: (name) => (name === 'webServer'
+            ? { register: (entry) => { seen.push(entry); return () => {}; } }
+            : undefined) });
+        }
+        if (deps.includes('tools')) factory({ get: () => null });
+        if (deps.includes('llm')) factory({ get: () => undefined });
+        return () => {};
+      },
+    };
+    const disposeApply = apply(fakeCtx, { kbPath: libNew, dataDir: path.join(tmp, 'apply-data') });
+    assert.equal(typeof disposeApply, 'function');
+    assert.equal(seen.length, 1, 'apply should register one route set');
+    assert.equal(seen[0].path, '/lectero/api');
+  } finally {
+    for (const [key, value] of Object.entries(envSaved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 
   process.stdout.write('host smoke tests passed\n');
 }

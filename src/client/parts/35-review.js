@@ -244,7 +244,7 @@ function RvMatrix({ t, face, columns, onColumns, picked, onPick, onOpen }) {
 }
 
 // ---------------------------------------------------------------- 容器
-// 拖动面板与「文献阅读」共用同一个组件：外部传 panel / picked 时按受控处理，
+// 拖动面板与「文献库」共用同一个组件：外部传 panel / picked 时按受控处理，
 // 不传则自己管（测试与单独渲染走这条）。
 function ReviewPanel(props) {
   // slot inject 把 face 的方法摊平到顶层 props（与 ReaderBody 一致）；
@@ -284,7 +284,7 @@ function ReviewPanel(props) {
 
 
 // ---------------------------------------------------------------- 工作台容器
-// 侧栏只留一张「文献阅读」入口卡：清单 / 检索 / 矩阵 / 笔记是同一件事的四个视图，
+// 侧栏只留一张「文献库」入口卡：清单 / 检索 / 矩阵 / 笔记是同一件事的四个视图，
 // 拆成两个 tab 只会让人先花时间想「该点哪个」。
 const WS_VIEWS = [
   { key: 'library', labelKey: 'library' },

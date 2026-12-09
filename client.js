@@ -1,4 +1,4 @@
-/* dsh-kb-reader — generated Client half. Do not edit by hand.
+/* dsh-lectero — generated Client half. Do not edit by hand.
  *
  * Sources concatenated by scripts/build-client.mjs:
  *   parts/10-shared.js
@@ -18,11 +18,11 @@
  *   parts/44-reader-bookmarks.js
  *   parts/90-app.js
  *
- * Built at 2026-12-09T12:41:06.323Z
+ * Built at 2026-12-09T13:04:24.768Z
  */
 
 window.__ModuleLoader__.load({
-  id: 'dsh-kb-reader',
+  id: 'dsh-lectero',
   factory(require) {
     'use strict';
     const React = require('react');
@@ -34,13 +34,13 @@ window.__ModuleLoader__.load({
 // Every other client part may use these names but must not redefine them.
 // ===========================================================================
 
-const NS = 'dsh-kb-reader';
-const LIBRARY_TAB_ID = 'kb-reader-library';
-const READER_TAB_ID = 'kb-reader-pdf';
-const LIBRARY_TAB_KIND = 'kb-reader.library';
-const READER_TAB_KIND = 'kb-reader.paper';
-const ADDRESS_PREFIX = 'dsh-resource://kb-reader-paper/';
-const API_BASE = '/kb-reader/api';
+const NS = 'dsh-lectero';
+const LIBRARY_TAB_ID = 'lectero.library';
+const READER_TAB_ID = 'lectero.paper';
+const LIBRARY_TAB_KIND = 'lectero.library';
+const READER_TAB_KIND = 'lectero.paper';
+const ADDRESS_PREFIX = 'dsh-resource://lectero-paper/';
+const API_BASE = '/lectero/api';
 const SCALE = 150 / 72; // 150 dpi 页图 与 72 dpi pdftotext 词框 的坐标换算
 const ZOOM_STEPS = [100, 125, 150, 200, 250, 300, 400];
 const PAGE_ROWS = 120;
@@ -87,7 +87,7 @@ const COLUMN_LABELS = [
 
 const MESSAGES = {
   zh: {
-    library: '论文清单', workspace: '文献阅读', reader: '论文阅读', today: '今日一篇', shuffle: '换一篇',
+    library: '论文清单', workspace: '文献库', reader: '论文阅读', today: '今日一篇', shuffle: '换一篇',
     search: '搜索标题 / 作者 / 标签…', noPapers: '没找到论文', read: '已读', unread: '未读',
     markRead: '标记已读', unmarkRead: '取消已读', guide: '带读卡片', guideRegenerate: '重新生成',
     guideRelated: '库内关联', guideWhat: '讲什么', guideMethod: '方法', guideFindings: '结论',
@@ -123,7 +123,7 @@ const MESSAGES = {
     aiUnavailable: 'AI 不可用：请在 DSH 设置中配置默认模型。', loadError: '加载失败',
     sourceMissing: '无 PDF', page: '页', of: '/', open: '打开', close: '关闭',
     retry: '重试', loading: '加载中…', guideTitle: 'AI 带读', todayPick: '今日推荐',
-    guideEntryHint: '读原文、找那句话在哪一页、随手记笔记',
+    guideEntryHint: 'Lectero · 读原文、找那句话在哪一页、随手记笔记',
     copied: '已复制', askSent: '已发送到会话', addTranslation: '钉到译文',
 
     // ——— redesign additions ———
@@ -147,13 +147,13 @@ const MESSAGES = {
     guideNoAi: '未配置默认模型，暂时无法生成带读。', guideCached: '已缓存',
     pageOfTotal: '共 ', pages: ' 页', openPdf: '原 PDF', copiedToast: '已复制到剪贴板',
     pinToast: '已钉到译文', writebackToast: '已追加到笔记', readToast: '已标记已读',
-    unreadToast: '已标记未读', loadingPapers: '正在扫描知识库…', chars: ' 字',
+    unreadToast: '已标记未读', loadingPapers: '正在扫描文献库…', chars: ' 字',
     figureUnit: ' 图', pageUnit: ' 页', authorMore: ' 等',
     filterReading: '在读', readingAt: '读到 ', readingOf: ' / ', resumedHint: '继续上次进度',
     // ——— 分类导航 / 集合 / 排序分组 ———
-    navCategory: '分类', navExpand: '展开分类', navCollapse: '收起分类', navTree: '知识库目录',
+    navCategory: '分类', navExpand: '展开分类', navCollapse: '收起分类', navTree: '文献库目录',
     navAll: '全部文献', navReading: '正在阅读', navUnread: '未读', navStarred: '核心星标', navUncategorized: '未分类',
-    navFolders: '知识库文件夹', navCollections: '我的集合', navTags: '常用标签', navNoTags: '还没有标签',
+    navFolders: '文献库文件夹', navCollections: '我的集合', navTags: '常用标签', navNoTags: '还没有标签',
     navCollectionsEmpty: '还没有集合', navNoFolderMatch: '这个目录下没有笔记', navNoCollectionMatch: '这个集合还是空的',
     crumbTags: '标签', papersUnit: ' 篇',
     collectionNew: '新建集合', collectionNamePlaceholder: '集合名称', collectionRename: '重命名集合', collectionDelete: '删除集合',
@@ -200,7 +200,7 @@ const MESSAGES = {
     colReliability: '可靠性', colInterpretation: '口径', colDepth: '深度', colSummary: '结论', colRelated: '关联', colRead: '已读',
   },
   en: {
-    library: 'Papers', workspace: 'Reading', reader: 'Reader', today: 'Today’s paper', shuffle: 'Shuffle',
+    library: 'Papers', workspace: 'Library', reader: 'Reader', today: 'Today’s paper', shuffle: 'Shuffle',
     search: 'Search title / author / tag…', noPapers: 'No papers found', read: 'Read', unread: 'Unread',
     markRead: 'Mark read', unmarkRead: 'Mark unread', guide: 'Guide card', guideRegenerate: 'Regenerate',
     guideRelated: 'Related in KB', guideWhat: 'What', guideMethod: 'Method', guideFindings: 'Findings',
@@ -236,7 +236,7 @@ const MESSAGES = {
     aiUnavailable: 'AI unavailable: configure a default model in DSH settings.', loadError: 'Load failed',
     sourceMissing: 'No PDF', page: 'p.', of: '/', open: 'Open', close: 'Close',
     retry: 'Retry', loading: 'Loading…', guideTitle: 'AI guide', todayPick: 'Today’s pick',
-    guideEntryHint: 'Read, find that page, keep notes',
+    guideEntryHint: 'Lectero · read, find that page, keep notes',
     copied: 'Copied', askSent: 'Sent to chat', addTranslation: 'Pin to translations',
 
     totalPrefix: '', totalSuffix: ' papers', filterAll: 'All', filterUnread: 'Unread',
@@ -1026,7 +1026,7 @@ const CSS_CHUNKS = [`
 
 /* ---------- toast / error ---------- */
 /* ---------- review workbench ---------- */
-/* 「文献阅读」工作台：一个 tab 内横切四个视图（清单 / 检索 / 矩阵 / 笔记）。 */
+/* 「文献库」工作台：一个 tab 内横切四个视图（清单 / 检索 / 矩阵 / 笔记）。 */
 .kbr-ws { background: var(--kbr-surface); }
 .kbr-ws-head {
   flex: 0 0 auto; display: flex; align-items: center; gap: 2px;
@@ -2040,16 +2040,56 @@ function parsePaperAddress(address) {
   try { return rest.split('/').map(decodeURIComponent).join('/'); } catch { return null; }
 }
 
+// localStorage 统一入口：新前缀 dsh-lectero:*；读不到时回退旧前缀
+// dsh-kb-reader:*，并在第一次读到的时候把旧值复制到新 key（不删旧值）。
+// 老用户的书签、阅读偏好、续读进度因此无损迁移。
+const STORAGE_PREFIX = 'dsh-lectero:';
+const LEGACY_STORAGE_PREFIX = 'dsh-kb-reader:';
+
+function readStorage(suffix) {
+  try {
+    const store = window.localStorage;
+    if (!store) return null;
+    const current = store.getItem(STORAGE_PREFIX + suffix);
+    if (current != null) return current;
+    const legacy = store.getItem(LEGACY_STORAGE_PREFIX + suffix);
+    if (legacy == null) return null;
+    try { store.setItem(STORAGE_PREFIX + suffix, legacy); } catch { /* 配额满也先用旧值 */ }
+    return legacy;
+  } catch { return null; }
+}
+
+function writeStorage(suffix, value) {
+  try { window.localStorage?.setItem(STORAGE_PREFIX + suffix, String(value)); } catch { /* 隐私模式/配额满：静默降级 */ }
+}
+
 // 阅读进度先落 localStorage：老版 Host 还不认识 setPage 时也不至于丢进度，
 // 新版 Host 一上线就自然接管（服务器值优先，本地值只补空缺）。
-const PROGRESS_KEY = 'dsh-kb-reader:progress';
+const PROGRESS_SUFFIX = 'progress';
+
+function readProgressMap(raw) {
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    return isRecord(parsed) ? parsed : {};
+  } catch { return {}; }
+}
 
 function readLocalProgress() {
   try {
-    const raw = window.localStorage?.getItem(PROGRESS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return isRecord(parsed) ? parsed : {};
+    const store = window.localStorage;
+    if (!store) return {};
+    const current = readProgressMap(store.getItem(STORAGE_PREFIX + PROGRESS_SUFFIX));
+    // 新旧两份都读，按 at 取更新的：只复制不合并会丢掉旧版本里另一批论文的进度。
+    const legacy = readProgressMap(store.getItem(LEGACY_STORAGE_PREFIX + PROGRESS_SUFFIX));
+    const merged = { ...legacy, ...current };
+    for (const [id, value] of Object.entries(legacy)) {
+      const newer = current[id];
+      if (newer && Number(newer.at) >= Number(value?.at)) merged[id] = newer;
+    }
+    if (Object.keys(merged).length > 0) {
+      try { store.setItem(STORAGE_PREFIX + PROGRESS_SUFFIX, JSON.stringify(merged)); } catch { /* ignore */ }
+    }
+    return merged;
   } catch { return {}; }
 }
 
@@ -2060,7 +2100,7 @@ function writeLocalProgress(id, page) {
   try {
     const all = readLocalProgress();
     all[id] = { page: Math.floor(value), at: Date.now() };
-    window.localStorage?.setItem(PROGRESS_KEY, JSON.stringify(all));
+    writeStorage(PROGRESS_SUFFIX, JSON.stringify(all));
   } catch { /* 隐私模式/配额满：静默降级到服务器侧 */ }
 }
 
@@ -2210,20 +2250,20 @@ function KbrError({ children }) {
 
     // ===== parts/20-library.js ===============================================
 // ===========================================================================
-// 20-library — 「文献阅读」右侧栏 tab 的清单视图。
+// 20-library — 「文献库」右侧栏 tab 的清单视图。
 //
 // 结构（自上而下）：
-//   搜索 → 分类导航（智能视图 / 知识库文件夹树 / 我的集合 / 标签云，可折叠）
+//   搜索 → 分类导航（智能视图 / 文献库文件夹树 / 我的集合 / 标签云，可折叠）
 //   → 今日一篇 → 排序/分组 → 按年份或目录分组的清单。
 //
-// 分类导航区的存在理由：笔记目录是知识库自己的结构（只读，不能改），
+// 分类导航区的存在理由：笔记目录是文献库自己的结构（只读，不能改），
 // 集合是用户私有的多对多归类（写 state.json），标签来自题录。三者叠在一起，
 // 才是 Zotero 那种「按课题找文献」的体感；窄侧栏一列放不下，所以可折叠。
 // ===========================================================================
 
 // —— 纯函数：目录树 / 集合树 / 排序 / 分组 --------------------------------
 
-/** 论文笔记所在目录（相对知识库），'' 表示没有笔记路径。 */
+/** 论文笔记所在目录（相对文献库），'' 表示没有笔记路径。 */
 function paperNoteDir(paper) {
   const notePath = String(paper?.notePath || '').replace(/\\/g, '/');
   if (!notePath) return '';
@@ -2369,7 +2409,7 @@ function nextGroupMode(mode) {
 
 function WorkspaceTitle({ t }) {
   // title slot 的注入依赖 DSH 版本；拿不到 t 时回退到默认文案而不是抛错。
-  return h('span', null, typeof t === 'function' ? t('workspace') : '文献阅读');
+  return h('span', null, typeof t === 'function' ? t('workspace') : '文献库');
 }
 
 function LibraryToolbar({ t, value, onChange }) {
@@ -2473,7 +2513,7 @@ function NavSection({ title, action, children, className }) {
     children);
 }
 
-/** 知识库文件夹树：纯自动生成，点一下按笔记目录过滤。 */
+/** 文献库文件夹树：纯自动生成，点一下按笔记目录过滤。 */
 function FolderTree({ t, papers, selectedPath, closedFolders, onToggleFolder, onPickFolder }) {
   const tree = kbrUseMemo(() => buildFolderTree(papers), [papers]);
   const rows = kbrUseMemo(() => flattenFolderTree(tree), [tree]);
@@ -3765,7 +3805,7 @@ function RvMatrix({ t, face, columns, onColumns, picked, onPick, onOpen }) {
 }
 
 // ---------------------------------------------------------------- 容器
-// 拖动面板与「文献阅读」共用同一个组件：外部传 panel / picked 时按受控处理，
+// 拖动面板与「文献库」共用同一个组件：外部传 panel / picked 时按受控处理，
 // 不传则自己管（测试与单独渲染走这条）。
 function ReviewPanel(props) {
   // slot inject 把 face 的方法摊平到顶层 props（与 ReaderBody 一致）；
@@ -3805,7 +3845,7 @@ function ReviewPanel(props) {
 
 
 // ---------------------------------------------------------------- 工作台容器
-// 侧栏只留一张「文献阅读」入口卡：清单 / 检索 / 矩阵 / 笔记是同一件事的四个视图，
+// 侧栏只留一张「文献库」入口卡：清单 / 检索 / 矩阵 / 笔记是同一件事的四个视图，
 // 拆成两个 tab 只会让人先花时间想「该点哪个」。
 const WS_VIEWS = [
   { key: 'library', labelKey: 'library' },
@@ -6925,8 +6965,30 @@ function _safePdfExternalUrlForTest(value) {
 // 查找来自 PDF、标注直接落在页面上、键盘能读完一篇。
 // ===========================================================================
 
-const READER_PREFS_PREFIX = 'dsh-kb-reader:reader:';
+const READER_PREFS_PREFIX = 'dsh-lectero:reader:';
+const LEGACY_READER_PREFS_PREFIX = 'dsh-kb-reader:reader:';
 const READER_GLOBAL_PREFS_KEY = READER_PREFS_PREFIX + 'global';
+const LEGACY_READER_GLOBAL_PREFS_KEY = LEGACY_READER_PREFS_PREFIX + 'global';
+
+// 独立于 10-shared 的 localStorage 小工具：本文件在 test-reader-v2 里单独跑，
+// 不能依赖共享闭包里的 readStorage。读新 key，读不到回退旧 dsh-kb-reader:*
+// 并顺手迁移，保证阅读偏好不丢。
+function readStorageValue(key, legacyKey) {
+  try {
+    const store = window.localStorage;
+    if (!store) return null;
+    const current = store.getItem(key);
+    if (current != null) return current;
+    const legacy = store.getItem(legacyKey);
+    if (legacy == null) return null;
+    try { store.setItem(key, legacy); } catch { /* 配额满也先用旧值 */ }
+    return legacy;
+  } catch { return null; }
+}
+
+function writeStorageValue(key, value) {
+  try { window.localStorage?.setItem(key, value); } catch { /* 隐私模式/配额满：不阻断阅读 */ }
+}
 const PDF_ZOOM_STEPS = [50, 75, 100, 125, 150, 200, 300, 400];
 const PDF_GUTTER = 16;
 const PDF_FIND_DEBOUNCE = 150;
@@ -6936,7 +6998,7 @@ const PDF_EMPTY_LIST = [];
 /** 单篇偏好：旋转/专注，以及旧版本写在这里的缩放字段（迁移用）。 */
 function readReaderPrefs(id) {
   try {
-    const raw = window.localStorage?.getItem(READER_PREFS_PREFIX + id);
+    const raw = readStorageValue(READER_PREFS_PREFIX + id, LEGACY_READER_PREFS_PREFIX + id);
     const parsed = raw ? JSON.parse(raw) : null;
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch { return {}; }
@@ -6944,24 +7006,20 @@ function readReaderPrefs(id) {
 
 function writeReaderPrefs(id, prefs) {
   if (!id) return;
-  try {
-    window.localStorage?.setItem(READER_PREFS_PREFIX + id, JSON.stringify(prefs));
-  } catch { /* 隐私模式/配额满：不阻断阅读 */ }
+  writeStorageValue(READER_PREFS_PREFIX + id, JSON.stringify(prefs));
 }
 
 /** 全局偏好：连续滚动/缩放/夜间，所有论文共用一份，像 Zotero 的 View 菜单。 */
 function readGlobalReaderPrefs() {
   try {
-    const raw = window.localStorage?.getItem(READER_GLOBAL_PREFS_KEY);
+    const raw = readStorageValue(READER_GLOBAL_PREFS_KEY, LEGACY_READER_GLOBAL_PREFS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
     return parsed && typeof parsed === 'object' ? parsed : {};
   } catch { return {}; }
 }
 
 function writeGlobalReaderPrefs(prefs) {
-  try {
-    window.localStorage?.setItem(READER_GLOBAL_PREFS_KEY, JSON.stringify(prefs || {}));
-  } catch { /* ignore */ }
+  writeStorageValue(READER_GLOBAL_PREFS_KEY, JSON.stringify(prefs || {}));
 }
 
 function mergeReaderPrefs(globalPrefs, localPrefs) {
@@ -8940,7 +8998,8 @@ function _writeGlobalReaderPrefsForTest(prefs) {
 // 不额外占常驻侧栏。
 // ===========================================================================
 
-const BOOKMARKS_PREFIX = 'dsh-kb-reader:bookmarks:';
+const BOOKMARKS_PREFIX = 'dsh-lectero:bookmarks:';
+const LEGACY_BOOKMARKS_PREFIX = 'dsh-kb-reader:bookmarks:';
 const BOOKMARK_MAX = 40;
 const BOOKMARK_LABEL_MAX = 80;
 const RECENT_MAX = 6;
@@ -8948,7 +9007,14 @@ const RECENT_MAX = 6;
 function readBookmarks(id) {
   if (!id) return [];
   try {
-    const raw = window.localStorage?.getItem(BOOKMARKS_PREFIX + id);
+    // 新 key 优先；升级用户的旧书签从 dsh-kb-reader:bookmarks:* 回退并迁移。
+    let raw = window.localStorage?.getItem(BOOKMARKS_PREFIX + id);
+    if (raw == null) {
+      raw = window.localStorage?.getItem(LEGACY_BOOKMARKS_PREFIX + id);
+      if (raw != null) {
+        try { window.localStorage?.setItem(BOOKMARKS_PREFIX + id, raw); } catch { /* ignore */ }
+      }
+    }
     const parsed = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return [];
     const seen = new Set();
@@ -9147,7 +9213,7 @@ function createKbrFace(ctx, t) {
         return res;
       }),
     // --- 自定义集合（Zotero Collections） ---
-    // 集合归属只写 state.json：知识库本身仍然只读。
+    // 集合归属只写 state.json：文献库本身仍然只读。
     listCollections: () => getJson(API_BASE + '/collections'),
     createCollection: (payload) => post(API_BASE + '/collections', payload || {}),
     updateCollection: (id, patch) => requestJson(API_BASE + '/collections', {
@@ -9175,7 +9241,7 @@ function createKbrFace(ctx, t) {
         id, page, note, text,
         expectedMtime: state?.paperMtimes?.[id] ?? 0,
       })),
-    // 只剩一个「文献阅读」tab 了，检索/矩阵/笔记都是它里面的视图，
+    // 只剩一个「文献库」tab 了，检索/矩阵/笔记都是它里面的视图，
     // 所以这里不再开新 tab，只是把那个 tab 摆到前台。
     openReview: () => {
       if (ctx.sidebarRightTabs?.openTab) {
@@ -9283,10 +9349,10 @@ function buildRegistration() {
           id: LIBRARY_TAB_ID,
           kind: LIBRARY_TAB_KIND,
           title: () => t('library'),
-          // 侧栏入口只留一个「文献阅读」：以前是「论文清单 + 综述工作面」两张卡片，
+          // 侧栏入口只留一个「文献库」：以前是「论文清单 + 综述工作面」两张卡片，
           // 第一眼分不清该点哪个。现在一张卡片进来，三个面板在 tab 内横切。
           guide: [{
-            id: 'kb-reader-library',
+            id: 'lectero-library',
             order: 42,
             title: () => t('workspace'),
             description: () => t('guideEntryHint'),
@@ -9356,7 +9422,7 @@ function buildRegistration() {
     injectPackageStyles();
 
     if (typeof window !== 'undefined') {
-      window.__dshKbReaderInternals = {
+      window.__dshLecteroInternals = {
         messages: MESSAGES,
         parsePaperAddress,
         paperAddress,
@@ -9369,6 +9435,8 @@ function buildRegistration() {
         // PDF 阅读器的纯 UI 组件：渲染冒烟测试直接挂载，不必造 PDF 引擎。
         pdf: { PdfToolbar, PdfSelectionBubble },
       };
+      // 旧名字保留一个版本：外部书签/脚本还引用 __dshKbReaderInternals 时不至于炸。
+      try { window.__dshKbReaderInternals = window.__dshLecteroInternals; } catch { /* ignore */ }
     }
 
     return buildRegistration();

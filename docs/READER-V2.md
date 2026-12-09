@@ -1,20 +1,20 @@
 # 论文阅读器 v2：从「页图 + 词框」到 PDF 原生阅读
 
-> 状态：**实现完成，真机验收 + code review 通过（2026-12-08 夜至 12-09 凌晨）**。本文保留设计、边界与验收口径；实现细节以代码为准。
+> 状态：**实现完成，真机验收 + code review 通过（2026-12-08 夜至 12-09 凌晨）**。0.4.0 起插件更名为 Lectero（`dsh-lectero`），路由/前缀/tab id 见 `docs/CONTRACT.md`；本文保留设计、边界与验收口径，实现细节以代码为准。
 > 验收记录见文末第 10 节。
 
 ## 0. 一句话
 
 把现在「150dpi 页图 + pdftotext 词框」的仿 PDF 阅读器，换成 **PDF.js 原生渲染**：
 任意缩放都清晰、划词就是 PDF 真文本、目录/链接/查找来自 PDF 本身、标注直接落在页面上。
-现有知识库、标注、笔记、检索、矩阵、带读卡片全部保留。
+现有文献库、标注、笔记、检索、矩阵、带读卡片全部保留。
 
 ## 1. 硬约束
 
 1. **不重启用户的 DSH**。Host 侧 `index.js` / `lib/**` 冻结，不新增 Host 路由；所有改动只发生在 Client bundle（`client.js` + 新增 `client.pdf.js` chunk）。
    - Client 插件由 DSH 的 `@deepseek-ai/dsh-client-hmr` 监听 `client.js` 的 mtime/ctime/size；重建后已在打开的页面里自动换载。
    - 新 chunk 通过 `require.async('./client.pdf.js')` 按当前 graph revision 加载，Host 的 `/plugins/<pkg>/<chunk>?rev=` 路由原生支持。
-2. **知识库只读**。PDF、`_raw/text`、`_raw/figures`、笔记 Markdown 都不写；标注/笔记/进度仍只写 `${DSH_HOME}/kb-reader/state.json`。
+2. **文献库只读**。PDF、`_raw/text`、`_raw/figures`、笔记 Markdown 都不写；标注/笔记/进度仍只写 `${DSH_HOME}/lectero/state.json`。
 3. **340px 侧栏可用**，400px 为主场景，620px 宽屏增强；浅色/深色都要能用。
 4. **保留旧页图模式作为 fallback**：PDF.js 不可用、PDF 损坏、老 Host 或缺 PDF 时自动退回 v1 阅读器，而不是白屏。
 5. **不引入网络依赖**：PDF.js 从当前 DSH 安装的 document-preview 构建中提取并随插件分发，离线可用。
@@ -72,7 +72,7 @@ client.js（HMR entry，单 factory）
   - PDF.js 主体 + 内嵌 worker；
   - `globalThis.pdfjsLib = {...}`；
   - `openPdf(bytes, signal, reportFailure)`（内嵌 worker、AbortSignal、失败上报）。
-- 增加 `exports.openPdf`；注册 id 改为 `dsh-kb-reader`、`chunk: 'client.pdf.js'`。
+- 增加 `exports.openPdf`；注册 id 改为 `dsh-lectero`、`chunk: 'client.pdf.js'`。
 - 构建时复制到包根 `client.pdf.js`；`package.json.files` 增加它。
 - 懒加载：第一次打开有 PDF 的论文才拉 6.8MB；加载后 `globalThis.pdfjsLib` 常驻。
 
@@ -142,7 +142,7 @@ client.js（HMR entry，单 factory）
 ## 5. 不做 / 边界
 
 - 不做 PDF 编辑、表单填写、签名、OCR、全文翻译重排、跨设备同步。
-- 不新增 Host 端点、不改 Host 数据模型、不写知识库。
+- 不新增 Host 端点、不改 Host 数据模型、不写文献库。
 - 不做双页 spread（时间不够；连续滚动已覆盖主要场景）。
 - 不做自由手写/图片区域标注（v2 只做文本标注三种类型）。
 - 不在中间会话注入 DOM；`[pN]` 点击跳页仍受 DSH 渲染限制。
@@ -217,7 +217,7 @@ client.js（HMR entry，单 factory）
 - 目录：PDF outline 2 条（ACKNOWLEDGMENTS / REFERENCES），点击跳到 p8 并自动收起。
 - 缩略图：9 个小 canvas 全部渲染（88×113），点 p3 跳页。
 - 连续滚动：9 页 shell 全铺，滚到 35% 当前页自动变 4；在第 8 页切连续会先滚到第 8 页。
-- 多标签：新标签页 → 文献阅读 → 第二篇，两个 tab 标题分别为两篇论文标题；第二篇独立加载。
+- 多标签：新标签页 → 文献库 → 第二篇，两个 tab 标题分别为两篇论文标题；第二篇独立加载。
 - 宽度：340 / 400 / 620px 下两行工具栏 `scrollWidth === clientWidth`；340px 下查找条、抽屉筛选条也不横向溢出。
 - 夜间：根/舞台/工具栏/页面背景均切换为深色；正文反色后可读。
 - 抽屉：全部/标注/笔记/本页 + 五色筛选；标注评论保存后 `GET /annotations` 能读到 note。
@@ -277,7 +277,7 @@ client.js（HMR entry，单 factory）
 
 **全局偏好**
 
-- `dsh-kb-reader:reader:global` 存 `{scrollMode, zoomMode, zoomPct, dark}`，
+- `dsh-lectero:reader:global` 存 `{scrollMode, zoomMode, zoomPct, dark}`，
   所有论文共用；单篇 key 只留 `{rotation, focus}`。
 - `scrollMode` 默认 `true`；旧版本写在单篇 key 里的缩放字段作为迁移来源，
   全局字段优先。
@@ -319,7 +319,7 @@ client.js（HMR entry，单 factory）
   合并浮条只有一层且 5 色/4 动作/3 标记，点色与点动作都触发回调。
 - 真机（DSH 3080，headless Chrome，注入本机 auth cookie）：
   - 首开连续模式：`kbr-pdf-stage scroll`，9 页 shell / 3 个 canvas 预载，
-    工具条 1 行 37px，`dsh-kb-reader:reader:global` 写入 `scrollMode:true`；
+    工具条 1 行 37px，`dsh-lectero:reader:global` 写入 `scrollMode:true`；
   - 连续滚动 50% → 页码 1→5；Ctrl+滚轮 72%→75% 锚点漂移 0.0004；
   - 真实输入（CDP Input，不是合成事件）：先在 PDF 里点一下，activeElement 从聊天输入框
     变成 PDF 页，按住 Space 出 `pan-ready`，拖 -120/-180px 后 scrollTop +180、
@@ -338,7 +338,7 @@ client.js（HMR entry，单 factory）
 ### 10.7 文献分类与集合（0.3.1，2026-12-09 晚）
 
 目标：把清单从「一条按年份排的列表」变成 Zotero 那种按课题找文献的入口，同时
-不碰只读知识库。
+不碰只读文献库。
 
 **数据模型（Host，`state.json`）**
 
@@ -364,7 +364,7 @@ client.js（HMR entry，单 factory）
 
 - `LibraryPanel` 重写为：搜索 → 分类导航（可折叠）→ 今日一篇 → 排序/分组 →
   分组清单。导航区四段：智能视图、我的集合（树 + 新建/重命名/两步删除）、
-  知识库文件夹树（`notePath` 目录自动生成、默认收起、每层带子树计数）、
+  文献库文件夹树（`notePath` 目录自动生成、默认收起、每层带子树计数）、
   常用标签云（频次 top16、多选 AND、行内标签也可点）。
 - 面包屑：窄侧栏收起导航后显示当前分类路径（集合显示祖先链，目录显示逐级路径，
   标签追加在末尾），右侧是当前结果数；导航开关是 `分类⌄` 按钮。

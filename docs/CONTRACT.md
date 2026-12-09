@@ -1,32 +1,32 @@
-# dsh-kb-reader 实现契约（Host / Client 分界）
+# Lectero（dsh-lectero）实现契约（Host / Client 分界）
 
 > 配套 `docs/INTERACTION.md`（交互定稿）。本文固定 API 与注册席位，Host 与 Client 各自实现，不得越界。
 
 ## 0. 包与目录
 
-- 包名 `dsh-kb-reader`，`type:module`，`main:./index.js`，`exports` 含 `.` / `./client` / `./locale/*.json`。
+- 包名 `dsh-lectero`，`type:module`，`main:./index.js`，`exports` 含 `.` / `./client` / `./locale/*.json`。
 - `dsh.bundle.patch: ./cordis.patch.yml`，内容：
   ```
   - insert:
-      - id: kb-reader
-        name: 'dsh-kb-reader'
+      - id: lectero
+        name: 'dsh-lectero'
   ```
 - `dsh.client`: `{platform:'web', immediately:true, inject:[...]}`；注入 `@deepseek-ai/dsh-client-locale`、`@deepseek-ai/dsh-client-ui-sidebar-right`、`@deepseek-ai/dsh-client-ui-conversation`、`@deepseek-ai/dsh-client-ui-session`。
 - Host 入口 `index.js`：`apply(ctx, config)`，`ctx.inject(['webServer'], ...)` 注册路由；`ctx.inject(['llm','agentDefaultModel'], ...)` 惰性构造 AI；可选注册 `tools`。
-- Client 产物 `client.js` 由 `scripts/build-client.mjs` 从 `src/client/parts/*.js` 拼成单个 `window.__ModuleLoader__.load({id:'dsh-kb-reader',factory(require){...}})`；与 `dsh-flowchart` 同构，禁止 import/export 出现在 parts 中；`node --check` 必须通过。
+- Client 产物 `client.js` 由 `scripts/build-client.mjs` 从 `src/client/parts/*.js` 拼成单个 `window.__ModuleLoader__.load({id:'dsh-lectero',factory(require){...}})`；与 `dsh-flowchart` 同构，禁止 import/export 出现在 parts 中；`node --check` 必须通过。
 - 阅读器 v2 另带一个懒加载 chunk `client.pdf.js`（PDF.js 6.3.289，构建时从 `vendor/client.pdf.js` 复制到包根）。Host 的 `/plugins/<pkg>/<chunk>?rev=` 原生支持它，不需要新增 Host 路由。
 
 ## 1. 路径与配置
 
-- 配置：`{ kbPath?: string, dataDir?: string }`。
-  - `kbPath` 默认：环境变量 `KB_READER_KB` → `~/dsh/knowledge_base`（存在时）→ `<homedir>/dsh/knowledge_base`。
-  - `dataDir` 默认：`${DSH_HOME:-~/.dsh}/kb-reader`。
+- 配置：`{ libPath?: string, kbPath?: string, dataDir?: string }`（`kbPath` 是旧名，仍兼容）。
+  - 文献库路径默认：环境变量 `LECTERO_LIB_PATH` → 旧变量 `KB_READER_KB` → `config.libPath` → `config.kbPath` → `~/dsh/knowledge_base`（存在时）→ `<homedir>/dsh/knowledge_base`。
+  - `dataDir` 默认：`${DSH_HOME:-~/.dsh}/lectero`。若该目录不存在、而旧版 `${DSH_HOME:-~/.dsh}/kb-reader` 存在，则继续复用旧目录并打一条 info 日志（不自动搬移）。
 - 库只读：`kbPath/index.md`（仅统计，不解析）、`kbPath/**/notes/*.md`（递归找笔记）、`kbPath/_raw/text/<id>.txt`、`kbPath/_raw/figures/<id>/pNN.png`、笔记 frontmatter `source:` 指向的 PDF。
-- 插件数据只写 `dataDir/state.json`（JSON，含 read / guideCache / translations / highlights / notes / shelf / collections / collectionItems）。旧文件缺 `collections`/`collectionItems` 时按空数组/空对象加载，下次写入自动补齐。
+- 插件数据只写 `dataDir/state.json`（升级自 `dsh-kb-reader` 时可能是旧的 `kb-reader/state.json`）。JSON 字段：read / guideCache / translations / highlights / notes / shelf / collections / collectionItems。旧文件缺 `collections`/`collectionItems` 时按空数组/空对象加载，下次写入自动补齐。
 
 ## 2. Host HTTP API
 
-前缀 `/kb-reader/api`，全部响应统一信封：
+前缀 `/lectero/api`，全部响应统一信封：
 - 成功 `{ok:true,data}`；失败 `{ok:false,error:{code,message,details?}}`。
 - 写接口（POST）做同源 CSRF 检查（同 `dsh-flowchart/lib/routes.js` 的 `assertWriteRequest`），JSON body 上限 2MB。
 - `id` 必须匹配 `^[A-Za-z0-9][A-Za-z0-9._-]*$`；任何解析出的绝对路径必须仍在 `kbPath` 内（防目录穿越）。
@@ -74,7 +74,7 @@
 
 两个 AI 端点（`/translate`、`/guide`）在未配置模型时一律 503 `ai_unavailable`（而不是 500），客户端据此显示可操作提示而非报错。
 
-标注与笔记都只写 `state.json`，**不碰知识库文件**；要落到 Markdown 里是另一条显式路径（`/writeback`，且只追加 `## AI 助读摘录` 小节）。
+标注与笔记都只写 `state.json`，**不碰文献库文件**；要落到 Markdown 里是另一条显式路径（`/writeback`，且只追加 `## AI 助读摘录` 小节）。
 
 > 运行中的 Host 可能是旧版本：本机实测冻结版本有 `/papers/:id/pdf`、`/annotations`、`/notes`、`/outline`、`/state`，但没有 `/papers/:id/find` 与 `/papers/:id/thumb`（返回「未知路由」）。v2 客户端因此不依赖这两个路由：全文检索用 PDF.js 客户端逐页扫，缩略图用 PDF.js 小 canvas。Host 冻结时阅读器仍完整可用；只有 v1 fallback 才需要 Host 的 `/find`/`/thumb`。
 
@@ -89,19 +89,19 @@
 
 ## 4. Client 注册席位（与 Agentero 同构）
 
-- 右侧栏**两个** tab 类型（曾经是三个：「清单」与「综述」已合并成「文献阅读」）：
-  - 文献阅读 tab：`kind:'kb-reader.library'`，`id:'dsh-kb-reader-library'`，`guide` 只有一张入口卡；正文通过 `ctx.slots.register({name:'sidebar.right.pane.tab',key:LIB_ID,...}, WorkspacePanel)` 提供。`WorkspacePanel` 内部横切四个视图（清单 / 检索 / 矩阵 / 笔记），选区（picked ids）提在 WorkspacePanel 这一层，跨视图保留。
-  - 论文阅读 tab：`kind:'kb-reader.paper'`，`id:'dsh-kb-reader-pdf'`，用 `openResource('dsh-resource://kb-reader-paper/<id>', {params:{id,page}})` 或 `openTab(READER_KIND,{params:{id,page},multiple:true})` 打开（参数进入 `tab.navigation.params`）；正文同样注册 `sidebar.right.pane.tab`。
+- 右侧栏**两个** tab 类型（曾经是三个：「清单」与「综述」已合并成「文献库」）：
+  - 文献库 tab：`kind:'lectero.library'`，`id:'lectero.library'`，`guide` 只有一张入口卡；正文通过 `ctx.slots.register({name:'sidebar.right.pane.tab',key:LIB_ID,...}, WorkspacePanel)` 提供。`WorkspacePanel` 内部横切四个视图（清单 / 检索 / 矩阵 / 笔记），选区（picked ids）提在 WorkspacePanel 这一层，跨视图保留。
+  - 论文阅读 tab：`kind:'lectero.paper'`，`id:'lectero.paper'`，用 `openResource('dsh-resource://lectero-paper/<id>', {params:{id,page}})` 或 `openTab(READER_KIND,{params:{id,page},multiple:true})` 打开（参数进入 `tab.navigation.params`）；正文同样注册 `sidebar.right.pane.tab`。
   - 两个 tab 类型都注册 `sidebar.right.pane.tab.title` slot 显示标题（`WorkspaceTitle` / `ReaderTitle`）。
   - `ReviewPanel` 仍存在，但只作为 WorkspacePanel 的内层组件（受控：外层传 `panel` / `onPanel` / `onToggle` / `picked` / `hideHead`），不再单独注册 tab。
   - `ctx.sidebarRightTabs.register(def)` 返回 disposer；`id` 全局唯一；同一 `kind` 只能有一份 builtin + 一份 extension，本插件用唯一 kind 避免冲突。
 - 阅读 tab 正文用 `useTabInfo()` 读 `{tab}`，从 `tab.navigation.params` 取 `{id,page}`。
 - 「问 AI」：`ctx.sessions.scope(sessionId)` → `actx.get('conversation')` → `conversation.send(text)`，文本形如 `@<论文 id> p3：<选区文本>\n<用户问题>`；sessionId 从 useTabInfo 暴露的 session 上下文获取（参考 Agentero `pdfChatActions` 按 tab 绑定 session）。
-- 客户端 API 前缀常量 `/kb-reader/api`，统一 fetch 信封解析（同 `dsh-flowchart` 的 `20-api.js`）。
+- 客户端 API 前缀常量 `/lectero/api`，统一 fetch 信封解析（同 `dsh-flowchart` 的 `20-api.js`）。
 
 ## 5. Client 视觉与交互（必须覆盖）
 
-- 清单 tab：搜索框 + 可折叠分类导航（智能视图：全部 / 在读 / 未读 / 核心 / 未分类，各带计数；知识库文件夹树按 `notePath` 自动生成、每层带计数；我的集合树可新建/重命名/删除；常用标签云多选 AND 过滤）；今日一篇（未读优先 + 换一篇）、已读标记、点条目打开阅读 tab。
+- 清单 tab：搜索框 + 可折叠分类导航（智能视图：全部 / 在读 / 未读 / 核心 / 未分类，各带计数；文献库文件夹树按 `notePath` 自动生成、每层带计数；我的集合树可新建/重命名/删除；常用标签云多选 AND 过滤）；今日一篇（未读优先 + 换一篇）、已读标记、点条目打开阅读 tab。
   - 窄侧栏（<520px）导航默认收起，顶部只留「分类」按钮 + 当前分类面包屑（选目录/集合后逐级显示）；宽侧栏默认展开，导航分两列。
   - 列表头有排序（年份新→旧 / 年份旧→新 / 最近阅读 / 标题 A–Z / 第一作者）与分组开关（按年份 / 按目录 / 不分组）。
   - 每行末尾还多两个小按钮：「归类到集合」（就地弹勾选框，一篇可勾多个集合）与「展开摘要」（不打开 PDF 即可看摘要、作者、期刊、已关联集合与可点标签）。
@@ -130,14 +130,14 @@
 - 记笔记：弹窗里填「你自己的话」+ 可选标签 → POST `/notes`，存进插件 state（页码与原文自动带上，存完把论文标为已读）。弹窗里另有一个「追加到库笔记」的次要按钮，走 POST `/writeback` 写进 Markdown 的 `## AI 助读摘录`，`expectedMtime` 取 `/state` 的 `paperMtimes[id]`（单位 ms）；409 `note_changed` 时提示「笔记已在别处修改」并要求刷新。两条路分开：默认不碰库文件。
 - 问 AI：send 后中间会话回答含 `[pN]`；客户端在阅读 tab 内监听点击 `[pN]` 不现实（中间会话 DOM 归 DSH 管），v1 以「点带读卡片/译文里的 [pN]」跳页为主，跨会话点击跳页列为后续。
 - 跳页与高亮：工具条跳页；`tab.navigation.params.page` 变化时重渲染；`addHighlight` 后对应 bbox 加淡黄高亮框。
-- 文献阅读 tab 的检索 / 矩阵 / 笔记三个视图：
+- 文献库 tab 的检索 / 矩阵 / 笔记三个视图：
   - **检索**：顶部输入框 + 检索键，命中按页列出（`pN` 徽标 + 标题 + 摘要片段 + 年份 + 可靠性徽标），每行「加入选区」。这是唯一能跨 12701 页按 BM25 排序找材料的入口。
   - **矩阵**：一行一篇、一列一字段。列可在 15 个里自由勾选，顶部四个预设（核心 / 按方法 / 按结论 / 全字段）。表格横向滚动、首列 sticky（400px 侧栏下 6 列放不下）。行按 `RV_PAGE=60` 分页，底部「显示更多 (60/623)」。导出 MD / CSV / BibTeX，直接进剪贴板。
   - **摘录与笔记**：`标注` 与 `笔记` 按 `at` 倒序混排（这才看得出这几天在读什么）。顶部三个 chip 全部/标注/笔记 + 五个颜色点按颜色筛。标注行 = 页码徽标 + 色块 + paperId + 引文 + 评论，左边界颜色跟标注颜色走。顶部搜索在 `标注引文 + 评论 + 笔记正文 + 标签` 里一起过滤。
     笔记行细节：按 `at` 倒序列出全部笔记，顶部搜索框在 `text + quote + tags` 里做子串过滤。每条卡片是「页码徽标 `pN` + paperId + 编辑 + 删除」，下面是引文（灰、带左边线）与自己的话，末行是标签。页码与 paperId 都可点，跳回原文那一页。编辑态把正文换成 textarea，保存只 PATCH `text`（引文与页码是锚，不许改）。
 - 选区是检索与矩阵两处面板的公共状态：检索结果点「加入选区」或矩阵勾复选框，都会进同一个 Set。
 - 综述面板在 400 / 620 两档宽度下都验证过；窄栏下矩阵靠横向滚动而不是藏列（可靠性、结论恰恰是最该看见的两列）。
-- 样式：注入 `<style data-plugin="dsh-kb-reader">`，深色兼容（只消费 DSH 的 `--dsw-*` token 并映射成插件内 `--kbr-*`），窄栏 340px 起可用；图标全部内联 SVG（无图标包依赖），布局在 340 / 400 / 620 三档宽度下均验证过。
+- 样式：注入 `<style data-plugin="dsh-lectero">`，深色兼容（只消费 DSH 的 `--dsw-*` token 并映射成插件内 `--kbr-*`），窄栏 340px 起可用；图标全部内联 SVG（无图标包依赖），布局在 340 / 400 / 620 三档宽度下均验证过。
 
 ## 6. 验证
 
