@@ -394,3 +394,46 @@ client.js（HMR entry，单 factory）
   分组按目录 7 组、摘要预览可读 → 400px 窄栏自动收起导航且面包屑可点 →
   两步删除集合后 `BackendAfterDelete` 为空。请求日志：
   GET/POST/PATCH `/collections`、POST `/collections/assign`、DELETE 全部 200。
+
+### 10.8 侧栏打磨与清单/阅读器状态同步（0.3.2，2026-12-09 晚）
+
+**信息密度与层级**
+
+- 右键栏适配 380–600px：搜索框/导航按钮/排序器统一 26–28px 高；导航去掉外框卡片，
+  改用低对比底色 + 行选中条（`box-shadow: inset 2px 0 0 var(--kbr-accent)`），
+  行间只有一条 `--kbr-divider`；今日推荐降为轻提示；行内摘要预览去掉嵌套卡片，
+  改为左引导线；工作台/审阅 tab 从药丸改为下划线式。
+- 列表行：7px/9px 内边距、标题两行、作者年份一行、标签一行；未读/在读/已读/核心
+  仍用左侧 gutter 的四种状态色，不额外加边框。
+
+**GuideCard 紧凑条**
+
+- 「AI 带读」默认收起为 26px 单行（icon + 标题 + 首句摘要 + caret），高度实测 27px
+  （工具栏 37px），`aria-expanded=false`；只有点击整条标题栏才展开正文（facts /
+  相关论文 / 生成入口），展开后可再点一次收起。展开体 max-height 40vh，避免长内容
+  把正文顶到看不见。
+
+**状态同步（kbrBus）**
+
+- `10-shared.js` 提供极简事件总线 `createKbrBus()`：`on(listener) -> dispose`、
+  `emit(kind, payload)`，**不带状态**，只负责跨 tab 通知。
+- `90-app.js` 的 face 在 Host 成功后 emit：`setRead` → `read {id, read}`、
+  `setProgress` → `progress {id, page, at}`、`toggleShelf` → `star {paperId, starred}`
+  （progress 失败也 emit，让清单从本地缓存兜底）。
+- `20-library.js` 常驻订阅：`read` 改行状态、`progress` 按 `at` 防乱序更新进度徽标、
+  `star` 改星标；`openedId` 用模块级变量记住刚打开的论文，切 tab 回来仍高亮。
+- `43-reader-v2.js` 反向订阅同一篇的 `read/star`；`···` 菜单新增「标记已读 /
+  取消已读」「标为核心参考 / 取消核心参考」，成功后才改本地状态并 `notify`。
+  阅读器里翻页 700ms 节流写 Host，切回清单直接能看到「读到 N / M」。
+- 真机验证：打开一篇未读 PDF → 翻两页 → 切清单看到「读到 2 / 31」且该行选中 →
+  回阅读器用 `···` 标记已读 + 核心参考 → 再切清单该行同时带 `done` 与 `starred`。
+
+**对比度（token 化）**
+
+- 新增/统一 token：`--kbr-star`、`--kbr-accent-fg`、`--kbr-primary-weak`、
+  `--kbr-primary-fg`、`--kbr-selected-bg`、`--kbr-selected-line`、`--kbr-divider`；
+  `.dark-pdf` 对 star/accent-fg/selected-bg 单独覆盖。
+- 实测（CMAL 风格相对亮度，含半透明背景逐层合成）：浅色导航选中态 7.16:1、
+  划词浮条普通动作 5.80:1 / 主动作 7.57:1；深色（`prefers-color-scheme: dark`
+  与 `.dark-pdf`）导航选中态 6.65:1、浮条 7.68:1 / 5.47:1、勾选弹层提示 7.36:1、
+  输入框文字 15.03:1，均达到 WCAG AA 正文 4.5:1。

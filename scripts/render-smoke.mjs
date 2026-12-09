@@ -723,6 +723,28 @@ html = await update();
 assert.ok(calls.some((call) => call[0] === 'setRead'), 'toggle should call setRead');
 assert.ok(html.includes('kbr-toast'), 'toast should appear after toggle');
 
+// 跨 tab 状态同步：阅读器翻页 / 标记已读 / 星标后走 kbrBus 推给清单，
+// 切回清单不该再等一次 /papers 刷新。
+const bus = window.__dshKbReaderInternals.bus;
+assert.ok(bus && typeof bus.emit === 'function', 'state bus missing from internals');
+const rowNode = (fragment) => findByClass('kbr-row').find((node) => String(node.props.title || '').includes(fragment));
+
+bus.emit('progress', { id: 'p-mid', page: 9, at: Date.now() });
+html = await update();
+assert.ok(html.includes('读到 9 / 9'), 'progress event from the reader should update the list');
+
+bus.emit('read', { id: 'p-mid', read: true });
+html = await update();
+assert.ok(String(rowNode('断层滑动速率').props.className).includes(' done'), 'read event should mark the row done');
+
+bus.emit('star', { paperId: 'p-new', starred: false });
+html = await update();
+const unstarredRows = findByClass('kbr-row').filter((node) => String(node.props.className || '').includes('starred'));
+assert.equal(unstarredRows.length, 1, 'star event should update the star badge without a refresh');
+
+bus.emit('read', { id: 'p-mid', read: false });
+await update();
+
 // search
 const inputs = hostNodes.filter((node) => node.type === 'input');
 const searchInput = inputs.find((node) => String(node.props.placeholder || '').includes('搜索'));
@@ -1265,11 +1287,15 @@ assert.ok(PdfToolbar && PdfSelectionBubble, 'pdf v2 components not exported');
 
 const noop = () => {};
 let toggledScroll = 0;
+let toggledRead = 0;
+let toggledStar = 0;
 const toolbarProps = {
   t, page: 3, pageCount: 9, pageLabels: [], zoomLabel: 100,
   dark: false, rotation: 0, scrollMode: true, focusMode: false,
   tocOpen: false, findOpen: false, thumbsOpen: false, bookmarksOpen: false,
   bookmarkCount: 2, relatedOpen: false, drawerOpen: false, annotCount: 3, hasPdf: true,
+  read: false, starred: true,
+  onToggleRead: () => { toggledRead += 1; }, onToggleStar: () => { toggledStar += 1; },
   onGoto: noop, onZoomIn: noop, onZoomOut: noop, onToggleToc: noop, onToggleFind: noop,
   onToggleDrawer: noop, onFitWidth: noop, onFitPage: noop, onToggleScroll: () => { toggledScroll += 1; },
   onToggleDark: noop, onRotate: noop, onToggleFocus: noop, onToggleThumbs: noop,
@@ -1292,6 +1318,8 @@ const moreLabel = (node) => {
 };
 assert.ok(moreItems.some((node) => moreLabel(node).includes('连续滚动')), 'scroll toggle missing from menu');
 assert.ok(moreItems.some((node) => moreLabel(node).includes('缩略图')), 'thumbnails missing from menu');
+assert.ok(moreItems.some((node) => moreLabel(node).includes('标记已读')), 'mark-read action missing from menu');
+assert.ok(moreItems.some((node) => moreLabel(node).includes('核心参考')), 'star action missing from menu');
 const scrollItem = moreItems.find((node) => moreLabel(node).includes('连续滚动'));
 await scrollItem.props.onClick();
 pdfHtml = await update();

@@ -18,7 +18,7 @@
  *   parts/44-reader-bookmarks.js
  *   parts/90-app.js
  *
- * Built at 2026-12-09T11:55:27.278Z
+ * Built at 2026-12-09T12:41:06.323Z
  */
 
 window.__ModuleLoader__.load({
@@ -44,6 +44,26 @@ const API_BASE = '/kb-reader/api';
 const SCALE = 150 / 72; // 150 dpi 页图 与 72 dpi pdftotext 词框 的坐标换算
 const ZOOM_STEPS = [100, 125, 150, 200, 250, 300, 400];
 const PAGE_ROWS = 120;
+
+// 清单与阅读器是两个 tab，但共享同一份 Host 状态（已读/星标/进度）。
+// 阅读器里翻页或标记已读后，清单可能还挂在后台；这个总线把变更推过去，
+// 切回来不用手动刷新；反过来清单里改的星标/已读也会推给阅读器。
+function createKbrBus() {
+  const listeners = new Set();
+  return {
+    on(listener) {
+      if (typeof listener !== 'function') return () => {};
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    emit(kind, payload) {
+      for (const listener of Array.from(listeners)) {
+        try { listener(kind, payload); } catch { /* 一个面板出错不能影响另一个 */ }
+      }
+    },
+  };
+}
+const kbrBus = createKbrBus();
 
 // 矩阵列的中文名在前端定一份：服务端只给 key，标题本地化留给 i18n。
 // 顺序与 lib/review.js 的 MATRIX_COLUMNS 一致，找不到的 key 原样显示。
@@ -310,6 +330,13 @@ const CSS_CHUNKS = [`
   --kbr-warn: var(--dsw-alias-state-warn-primary, #b26a00);
   --kbr-danger: var(--dsw-alias-state-error-primary, #c33);
   --kbr-ok: var(--dsw-alias-state-success-primary, #1a7f4b);
+  --kbr-star: var(--dsw-alias-state-warn-primary, #d97706);
+  --kbr-accent-fg: #fff;
+  --kbr-selected-bg: color-mix(in srgb, var(--kbr-accent) 11%, transparent);
+  --kbr-primary-weak: color-mix(in srgb, var(--kbr-accent) 12%, transparent);
+  --kbr-primary-fg: color-mix(in srgb, var(--kbr-accent) 55%, var(--kbr-fg));
+  --kbr-selected-line: color-mix(in srgb, var(--kbr-accent) 46%, transparent);
+  --kbr-divider: color-mix(in srgb, var(--kbr-line) 58%, transparent);
   --kbr-r: var(--dsw-radius-md, 8px);
   --kbr-r-sm: var(--dsw-radius-sm, 6px);
   --kbr-r-lg: var(--dsw-radius-lg, 12px);
@@ -484,7 +511,7 @@ const CSS_CHUNKS = [`
   background: transparent; color: var(--kbr-fg3); cursor: pointer;
 }
 .kbr-starbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
-.kbr-starbtn.on { color: #d97706; }
+.kbr-starbtn.on { color: var(--kbr-star); }
 .kbr-starbtn.on .kbr-ico { fill: currentColor; stroke: currentColor; }
 .kbr-starbtn:not(.on) .kbr-ico { fill: none; }
 /* 没星标时也淡出（和已读勾一致），但一旦标上就常驻——标了核心参考就该一眼看见。 */
@@ -492,7 +519,7 @@ const CSS_CHUNKS = [`
 .kbr-row:hover .kbr-starbtn, .kbr-row:focus-within .kbr-starbtn { opacity: 1; }
 .kbr-starbtn.on { opacity: 1; }
 /* 标了核心的行：左边条换成琥珀色，扫清单时一眼挑出那几篇。 */
-.kbr-row.starred .kbr-row-gutter { background: #d97706; }
+.kbr-row.starred .kbr-row-gutter { background: var(--kbr-star); }
 
 .kbr-readbtn {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
@@ -938,7 +965,7 @@ const CSS_CHUNKS = [`
 .kbr-bubble.compact { justify-content: space-between; gap: 0; }
 .kbr-bubble.compact .kbr-act { flex: 1 1 auto; justify-content: center; padding: 0 4px; font-size: 11.5px; gap: 3px; }
 .kbr-bubble .kbr-act.primary { background: var(--kbr-accent-weak); }
-.kbr-bubble .kbr-act.primary:hover { background: var(--kbr-accent); color: #fff; }
+.kbr-bubble .kbr-act.primary:hover { background: var(--kbr-accent); color: var(--kbr-accent-fg); }
 .kbr-bubble-count {
   font-size: 10.5px; color: var(--kbr-fg3); padding: 0 5px 0 2px;
   font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -963,7 +990,7 @@ const CSS_CHUNKS = [`
 .kbr-selbubble-act span { overflow: hidden; text-overflow: ellipsis; }
 .kbr-selbubble-act:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
 .kbr-selbubble-act.primary { background: var(--kbr-accent-weak); color: var(--kbr-accent); font-weight: 600; }
-.kbr-selbubble-act.primary:hover { background: var(--kbr-accent); color: #fff; }
+.kbr-selbubble-act.primary:hover { background: var(--kbr-accent); color: var(--kbr-accent-fg); }
 .kbr-selbubble-act:disabled { opacity: .45; cursor: default; }
 .kbr-selbubble .kbr-markmodes { display: flex; gap: 1px; }
 .kbr-selbubble .kbr-markmode { width: 22px; height: 22px; }
@@ -1398,6 +1425,143 @@ const CSS_CHUNKS = [`
 .kbr-lib.narrow .kbr-listbar { padding-left: 8px; padding-right: 8px; }
 .kbr-lib.narrow .kbr-sortsel { font-size: 10.5px; }
 
+
+/* ==========================================================================
+ * 侧栏密度与视觉层级打磨（380–600px）
+ * 目标：Zotero 7 那种「一块面板、两层层次、分隔线代替卡片边框」的观感。
+ * 规则集中放在这里覆盖上面的基础样式，改密度不用满文件找。
+ * ======================================================================== */
+.kbr-lib-head {
+  padding: 8px 10px 6px; gap: 6px;
+  border-bottom: 1px solid var(--kbr-divider);
+}
+.kbr-search .kbr-input {
+  height: 28px; border-color: transparent; font-size: 12px;
+  background: color-mix(in srgb, var(--kbr-fg) 6%, transparent);
+}
+.kbr-search .kbr-input:hover { background: color-mix(in srgb, var(--kbr-fg) 8%, transparent); }
+.kbr-search .kbr-input:focus { background: var(--kbr-surface); border-color: var(--kbr-accent); }
+.kbr-search .kbr-ico { left: 9px; }
+.kbr-lib-top { min-height: 22px; gap: 4px; }
+.kbr-lib-navbtn {
+  height: 22px; padding: 0 6px; border-color: transparent; background: transparent;
+}
+.kbr-lib-navbtn:hover { background: var(--kbr-hover); }
+.kbr-lib-navbtn.on { background: var(--kbr-selected-bg); border-color: transparent; }
+.kbr-crumb { font-size: 11px; gap: 1px; }
+.kbr-crumb-n { font-size: 10px; }
+
+/* 分类树：外框卡片去掉，用低对比底色承托；选中态用强调条 + 弱底 */
+.kbr-nav {
+  margin: 0 6px 6px; padding: 3px 2px; border: 0; border-radius: 7px;
+  background: color-mix(in srgb, var(--kbr-fg) 3.5%, transparent);
+  max-height: min(42vh, 320px);
+}
+.kbr-nav-sechead { padding: 3px 6px; font-size: 9.5px; letter-spacing: .05em; }
+.kbr-nav-row { min-height: 22px; padding: 1px 6px; border-radius: 5px; }
+.kbr-nav-row:hover { background: var(--kbr-hover); }
+.kbr-nav-row.on {
+  background: var(--kbr-selected-bg); color: var(--kbr-primary-fg);
+  box-shadow: inset 2px 0 0 var(--kbr-accent); font-weight: 650;
+}
+.kbr-nav-row.on .kbr-nav-count { color: inherit; opacity: .72; }
+.kbr-tagbtn { height: 20px; background: transparent; border-color: var(--kbr-line-soft); }
+.kbr-tagbtn:hover { background: var(--kbr-hover); border-color: transparent; }
+.kbr-tagbtn.on { background: var(--kbr-selected-bg); border-color: var(--kbr-selected-line); color: var(--kbr-primary-fg); }
+
+/* 今日推荐：从卡片降为一块轻提示 */
+.kbr-today {
+  margin: 7px 10px 4px; padding: 8px 9px 9px; border: 0; border-radius: 8px;
+  background: color-mix(in srgb, var(--kbr-accent) 6%, transparent);
+}
+.kbr-today:hover { background: color-mix(in srgb, var(--kbr-accent) 10%, transparent); border-color: transparent; }
+.kbr-today-title { font-size: 12.6px; -webkit-line-clamp: 2; }
+.kbr-today-go { right: 8px; bottom: 8px; }
+
+/* 排序/分组：默认无边框，悬停给反馈，像列表的「工具条」而不是表单 */
+.kbr-listbar { padding: 0 8px 5px; gap: 4px; }
+.kbr-sortsel, .kbr-groupbtn {
+  height: 22px; border-color: transparent; background: transparent; color: var(--kbr-fg2);
+}
+.kbr-sortsel:hover, .kbr-groupbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-sortsel { padding-left: 5px; }
+.kbr-tagclear { height: 22px; }
+
+/* 列表行：压紧行高、收敛分隔线；选中行与悬停层区分开 */
+.kbr-row { padding: 7px 6px 7px 9px; gap: 5px; border-bottom: 1px solid var(--kbr-divider); }
+.kbr-row:hover { background: var(--kbr-hover); }
+.kbr-row.on { background: var(--kbr-selected-bg); }
+.kbr-row.on .kbr-row-title { color: var(--kbr-primary-fg); }
+.kbr-row.on:hover { background: color-mix(in srgb, var(--kbr-accent) 15%, transparent); }
+.kbr-row.on .kbr-row-gutter { background: var(--kbr-accent); }
+.kbr-row-title { font-size: 12.4px; line-height: 1.42; }
+.kbr-row-meta { font-size: 10.5px; gap: 4px; }
+.kbr-row-tags { margin-top: 1px; }
+.kbr-row-tags .kbr-tag { line-height: 1.55; }
+.kbr-starbtn, .kbr-readbtn, .kbr-row-actbtn { width: 21px; height: 21px; }
+.kbr-row.on .kbr-starbtn, .kbr-row.on .kbr-readbtn, .kbr-row.on .kbr-row-actbtn { opacity: 1; }
+.kbr-row-actions { gap: 0; }
+
+/* 行内展开区：不再是一张小卡片，而是带左引导线的从属块 */
+.kbr-row-detail {
+  margin: 0 6px 8px 15px; padding: 2px 4px 6px 9px;
+  border: 0; border-left: 2px solid var(--kbr-divider); border-radius: 0;
+  background: transparent;
+}
+.kbr-detail-title { font-size: 9.5px; }
+.kbr-detail-text { font-size: 11.4px; line-height: 1.6; }
+.kbr-detail-chip { background: color-mix(in srgb, var(--kbr-fg) 6%, transparent); }
+.kbr-detail-chip.accent { background: var(--kbr-selected-bg); color: var(--kbr-accent); }
+.kbr-assignlist { max-height: 150px; }
+.kbr-assignrow { min-height: 24px; }
+.kbr-assignrow input { accent-color: var(--kbr-accent); }
+
+/* 工作台 tab：药丸 → 下划线式，少一层填充色 */
+.kbr-ws-head { padding: 0 8px; gap: 2px; }
+.kbr-rv-tab, .kbr-ws-tab {
+  height: 30px; padding: 0 8px; border-radius: 0; background: transparent; position: relative;
+}
+.kbr-rv-tab:hover, .kbr-ws-tab:hover { background: transparent; color: var(--kbr-fg); }
+.kbr-rv-tab:hover::after, .kbr-ws-tab:hover::after {
+  content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px;
+  background: var(--kbr-line); border-radius: 2px;
+}
+.kbr-rv-tab.on, .kbr-ws-tab.on {
+  background: transparent; color: var(--kbr-accent); font-weight: 650;
+  box-shadow: inset 0 -2px 0 var(--kbr-accent);
+}
+.kbr-rv-tab.on::after, .kbr-ws-tab.on::after { content: none; }
+
+/* AI 带读：默认只占一条 26px 的单行工具条，点标题才展开四段式 */
+.kbr-guide { border-bottom: 1px solid var(--kbr-divider); background: transparent; }
+.kbr-guide-head { min-height: 26px; padding: 3px 9px; gap: 5px; }
+.kbr-guide-head .kbr-ico { color: var(--kbr-accent); }
+.kbr-guide-name { font-size: 11px; font-weight: 600; }
+.kbr-guide-teaser { font-size: 10.6px; }
+.kbr-guide-head.open { border-bottom: 1px solid var(--kbr-divider); }
+.kbr-guide-body { padding: 8px 10px 9px; gap: 8px; max-height: 40vh; }
+.kbr-facts { gap: 7px; }
+.kbr-fact-v { font-size: 11.8px; }
+
+/* 划词浮条：消费 token；深色阅读器里用 dark-pdf 的 raised/fg 覆盖 */
+.kbr-selbubble { background: var(--kbr-raised); border: 1px solid var(--kbr-divider); }
+.kbr-selbubble-act.primary { background: var(--kbr-primary-weak); color: var(--kbr-primary-fg); }
+.kbr-selbubble-act.primary:hover {
+  background: color-mix(in srgb, var(--kbr-accent) 20%, transparent);
+  color: var(--kbr-primary-fg);
+}
+.kbr-selbubble-sep { background: var(--kbr-divider); }
+.kbr-selbubble .kbr-markmode.on { background: var(--kbr-selected-bg); color: var(--kbr-accent); }
+
+/* 集合勾选弹层：行悬停用弱底，选中勾用 accent，深色下也是一套 token */
+.kbr-assignrow:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-nav-input { border-color: var(--kbr-selected-line); }
+
+/* 深色主题（DSH 全局 token 变化时）下强调文字需要更亮一档，避免小字号对比不足 */
+@media (prefers-color-scheme: dark) {
+  .kbr-root { --kbr-selected-bg: color-mix(in srgb, var(--kbr-accent) 16%, transparent); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kbr-root * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
@@ -1424,6 +1588,13 @@ const CSS_CHUNKS = [`
   --kbr-warn: #e0a14a;
   --kbr-danger: #ff8585;
   --kbr-ok: #62c795;
+  --kbr-star: #f0b24a;
+  --kbr-accent-fg: #0b1220;
+  --kbr-selected-bg: color-mix(in srgb, var(--kbr-accent) 20%, transparent);
+  --kbr-primary-weak: color-mix(in srgb, var(--kbr-accent) 12%, transparent);
+  --kbr-primary-fg: color-mix(in srgb, var(--kbr-accent) 85%, var(--kbr-fg));
+  --kbr-selected-line: color-mix(in srgb, var(--kbr-accent) 60%, transparent);
+  --kbr-divider: color-mix(in srgb, var(--kbr-line) 80%, transparent);
   background: var(--kbr-sunken);
   color: var(--kbr-fg);
 }
@@ -2197,7 +2368,8 @@ function nextGroupMode(mode) {
 // —— 小组件 ----------------------------------------------------------------
 
 function WorkspaceTitle({ t }) {
-  return h('span', null, t('workspace'));
+  // title slot 的注入依赖 DSH 版本；拿不到 t 时回退到默认文案而不是抛错。
+  return h('span', null, typeof t === 'function' ? t('workspace') : '文献阅读');
 }
 
 function LibraryToolbar({ t, value, onChange }) {
@@ -2583,7 +2755,7 @@ function RowAssign(props) {
 
 function LibraryRow(props) {
   const {
-    t, paper, onOpen, onToggleRead, onToggleStar, starred, expanded, collecting,
+    t, paper, onOpen, onToggleRead, onToggleStar, starred, expanded, collecting, selected,
     onTogglePreview, onToggleCollect, onToggleTag, collections, collectionIds,
     onAssignToggle, onCreateCollection, tagFilter,
   } = props;
@@ -2609,7 +2781,7 @@ function LibraryRow(props) {
 
   return h('div', { className: `kbr-row-wrap${expanded || collecting ? ' open' : ''}` },
     h('div', {
-      className: `kbr-row${paper.read ? ' done' : ' unread'}${readTo ? ' reading' : ''}${starred ? ' starred' : ''}`,
+      className: `kbr-row${paper.read ? ' done' : ' unread'}${readTo ? ' reading' : ''}${starred ? ' starred' : ''}${selected ? ' on' : ''}`,
       role: 'button',
       tabIndex: 0,
       title: readTo ? `${paper.title}\n${t('resumedHint')}` : paper.title,
@@ -2686,6 +2858,9 @@ function LibraryRow(props) {
 
 // —— 面板 ------------------------------------------------------------------
 
+// 阅读 tab 可能把清单卸载重挂；记住刚点开的论文，回来仍能高亮那一行。
+let kbrLastOpenedPaper = '';
+
 const LIB_SMART_VIEWS = [
   { key: 'all', labelKey: 'navAll', icon: 'layers' },
   { key: 'reading', labelKey: 'navReading', icon: 'scroll' },
@@ -2727,6 +2902,8 @@ function LibraryPanel(props) {
   const [sortBy, setSortBy] = kbrUseState('yearDesc');
   const [groupBy, setGroupBy] = kbrUseState('year');
   const [expandedRows, setExpandedRows] = kbrUseState(() => new Set());
+  // 刚点开的那一行在清单里保持选中高亮，切回来知道刚才读的是哪篇。
+  const [openedId, setOpenedId] = kbrUseState(kbrLastOpenedPaper);
   const [collectRows, setCollectRows] = kbrUseState(() => new Set());
   const [closedFolders, setClosedFolders] = kbrUseState(() => new Set());
   const [closedCollections, setClosedCollections] = kbrUseState(() => new Set());
@@ -2800,6 +2977,32 @@ function LibraryPanel(props) {
   }, [loadPapers, getProgress, listShelf, listCollections, t]);
 
   kbrUseEffect(() => { refresh(); }, [refresh]);
+
+  // 阅读器里翻页 / 标记已读 / 星标后，清单还挂在后台时直接就地更新，
+  // 切回来不用重新拉一遍 /papers。
+  kbrUseEffect(() => kbrBus.on((kind, payload) => {
+    if (!payload) return;
+    if (kind === 'read') {
+      setPapers((prev) => (prev || []).map((paper) => (
+        String(paper.id) === String(payload.id) ? { ...paper, read: Boolean(payload.read) } : paper
+      )));
+    } else if (kind === 'progress') {
+      setPapers((prev) => (prev || []).map((paper) => {
+        if (String(paper.id) !== String(payload.id)) return paper;
+        const at = Number(payload.at) || 0;
+        const mine = Number(paper.progressAt) || 0;
+        // 事件可能乱序到达：只接受更新的时间戳，避免「读到 9」被旧事件盖回 3。
+        if (at && mine > at) return paper;
+        return { ...paper, progressPage: Number(payload.page) || 0, progressAt: at || mine };
+      }));
+    } else if (kind === 'star') {
+      setShelf((prev) => (payload.starred
+        ? (prev.some((item) => item.paperId === payload.paperId)
+          ? prev
+          : [{ paperId: payload.paperId, label: '', addedAt: Date.now() }, ...prev])
+        : prev.filter((item) => item.paperId !== payload.paperId)));
+    }
+  }), []);
 
 
   const all = papers || [];
@@ -3088,6 +3291,11 @@ function LibraryPanel(props) {
     onCreateChild: (parentId) => startCreate(parentId),
   };
 
+  const openPaperFromList = (paperId, page, paperTitle) => {
+    kbrLastOpenedPaper = String(paperId);
+    setOpenedId(kbrLastOpenedPaper);
+    openPaper(paperId, page, paperTitle);
+  };
   const showToday = nav.kind === 'smart' && nav.key === 'all' && !needle && tagFilter.length === 0 && pick && !loading;
   const searching = Boolean(needle);
 
@@ -3152,7 +3360,7 @@ function LibraryPanel(props) {
           h(TagCloud, { t, tags: tagCloud, selected: tagFilter, onToggle: toggleTag, onClear: () => setTagFilter([]) })))
       : null,
     showToday ? h(TodayCard, {
-      t, paper: pick, onOpen: openPaper, onShuffle: () => setSalt((value) => value + 1),
+      t, paper: pick, onOpen: openPaperFromList, onShuffle: () => setSalt((value) => value + 1),
     }) : null,
     error
       ? h('div', { className: 'kbr-errorbar' },
@@ -3204,8 +3412,9 @@ function LibraryPanel(props) {
               starred: starredIds.has(paper.id),
               expanded: expandedRows.has(paper.id),
               collecting: collectRows.has(paper.id),
+              selected: openedId === paper.id,
               tagFilter,
-              onOpen: openPaper,
+              onOpen: openPaperFromList,
               onToggleRead: toggleRead,
               onToggleStar: toggleStar,
               onToggleTag: toggleTag,
@@ -6951,10 +7160,11 @@ function PdfToolbar(props) {
   const {
     t, page, pageCount, pageLabels, zoomLabel, scrollMode, dark, rotation, focusMode,
     tocOpen, findOpen, thumbsOpen, bookmarksOpen, bookmarkCount, relatedOpen,
-    drawerOpen, annotCount, hasPdf,
+    drawerOpen, annotCount, hasPdf, read, starred,
     onGoto, onZoomIn, onZoomOut, onToggleToc, onToggleFind, onToggleDrawer,
     onFitWidth, onFitPage, onToggleScroll, onToggleDark, onRotate, onToggleFocus,
     onToggleThumbs, onToggleBookmarks, onToggleRelated, onOpenPdf,
+    onToggleRead, onToggleStar,
   } = props;
   const [moreOpen, setMoreOpen] = kbrUseState(false);
   const moreRef = kbrUseRef(null);
@@ -7005,6 +7215,9 @@ function PdfToolbar(props) {
         moreOpen
           ? h('div', { className: 'kbr-pdf-more', role: 'menu' },
             menuItem('scroll', 'scroll', t('scrollOn'), onToggleScroll, scrollMode),
+            // 已读/星标放进 ···：阅读器里顺手就能标记，清单那边通过事件同步。
+            menuItem('read', read ? 'check' : 'book', read ? t('unmarkRead') : t('markRead'), onToggleRead, Boolean(read)),
+            menuItem('star', 'star', starred ? t('unstar') : t('star'), onToggleStar, Boolean(starred)),
             menuItem('fitWidth', 'fit', t('zoomFit'), onFitWidth),
             menuItem('fitPage', 'fitPage', t('zoomFitPage'), onFitPage),
             menuItem('rotate', 'rotate', t('rotatePage') + ' ' + rotation + '°', onRotate),
@@ -7242,6 +7455,8 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const [paperBusy, setPaperBusy] = kbrUseState(false);
   const [paperProgress, setPaperProgress] = kbrUseState({ done: 0, total: 0 });
   const [paperNoText, setPaperNoText] = kbrUseState(false);
+  // 阅读器里也能改已读/星标；和清单双向同步靠 kbrBus。
+  const [starred, setStarred] = kbrUseState(false);
 
   const rootRef = kbrUseRef(null);
   const stageRef = kbrUseRef(null);
@@ -7273,6 +7488,58 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     setRecent([]);
     setBookmarksOpen(false);
   }, [id]);
+
+  // 星标状态：清单里标过核心的，阅读器打开时就该是选中态。
+  kbrUseEffect(() => {
+    let alive = true;
+    const fn = faceRef.current?.listShelf;
+    if (typeof fn !== 'function') return () => { alive = false; };
+    Promise.resolve()
+      .then(() => fn.call(faceRef.current))
+      .then((data) => {
+        if (!alive || !Array.isArray(data?.shelf)) return;
+        setStarred(data.shelf.some((item) => String(item.paperId) === String(id)));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [id, face]);
+
+  // 清单那边改了同一篇的已读/星标，阅读器开着的这一份也要跟上。
+  kbrUseEffect(() => kbrBus.on((kind, payload) => {
+    if (!payload) return;
+    const target = String(payload.id || payload.paperId || '');
+    if (target !== String(id)) return;
+    if (kind === 'read') {
+      setDetail((prev) => (prev ? { ...prev, paper: { ...prev.paper, read: Boolean(payload.read) } } : prev));
+    } else if (kind === 'star') {
+      setStarred(Boolean(payload.starred));
+    }
+  }), [id]);
+
+  // 阅读器内标记：先等 Host 成功再改本地，失败给出错误而不是假装成功。
+  const toggleReadState = () => {
+    const next = !detail?.paper?.read;
+    Promise.resolve()
+      .then(() => faceRef.current?.setRead?.(id, next))
+      .then(() => {
+        setDetail((prev) => (prev ? { ...prev, paper: { ...prev.paper, read: next } } : prev));
+        notify(next ? t('readToast') : t('unreadToast'));
+      })
+      .catch((err) => setError(err?.message || t('loadError')));
+  };
+
+  const toggleStarState = () => {
+    const fn = faceRef.current?.toggleShelf;
+    if (typeof fn !== 'function') return;
+    const next = !starred;
+    Promise.resolve()
+      .then(() => fn.call(faceRef.current, id, next))
+      .then((res) => {
+        setStarred(Boolean(res?.starred ?? next));
+        notify(next ? t('starToast') : t('unstarToast'));
+      })
+      .catch((err) => setError(err?.message || t('loadError')));
+  };
 
   kbrUseEffect(() => {
     let alive = true;
@@ -8423,6 +8690,10 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
       drawerOpen: notesOpen,
       annotCount: annotations.length,
       hasPdf: Boolean(detail?.paper?.hasPdf),
+      read: Boolean(detail?.paper?.read),
+      starred,
+      onToggleRead: toggleReadState,
+      onToggleStar: toggleStarState,
       onGoto: goto,
       onZoomIn: () => stepZoom(1),
       onZoomOut: () => stepZoom(-1),
@@ -8827,12 +9098,20 @@ function createKbrFace(ctx, t) {
     }),
     translate: (text, to) => post(`${API_BASE}/translate`, { text, to }),
     addTranslation: (id, page, item) => post(`${API_BASE}/state`, { op: 'addTranslation', id, page, item }),
-    setRead: (id, read) => post(`${API_BASE}/state`, { op: read ? 'markRead' : 'unmarkRead', id }),
+    setRead: (id, read) => post(`${API_BASE}/state`, { op: read ? 'markRead' : 'unmarkRead', id })
+      .then((res) => {
+        kbrBus.emit('read', { id, read: Boolean(read) });
+        return res;
+      }),
     // 续读：记「最后停在那一页」，下次打开自动跳回去。
     // 本地先写一份（老 Host 不支持 setPage 时也不丢），再顺手同步给 Host。
     setProgress: (id, page) => {
       writeLocalProgress(id, page);
-      return post(`${API_BASE}/state`, { op: 'setPage', id, page }).catch(() => ({}));
+      const emit = (at) => kbrBus.emit('progress', { id, page: Number(page) || 1, at });
+      return post(`${API_BASE}/state`, { op: 'setPage', id, page })
+        .then((res) => { emit(Number(res?.at) || Date.now()); return res; })
+        // 老 Host 没 setPage 时本地进度也要能同步给清单。
+        .catch(() => { emit(Date.now()); return {}; });
     },
     getProgress: () => getJson(`${API_BASE}/state`)
       .then((state) => (isRecord(state?.progress) ? state.progress : {}))
@@ -8862,7 +9141,11 @@ function createKbrFace(ctx, t) {
     paperRelated: (id) => getJson(`${API_BASE}/review/snowball/${encodeURIComponent(id)}`).catch(() => null),
     // --- 核心参考架（星标） ---
     listShelf: () => getJson(API_BASE + '/shelf'),
-    toggleShelf: (paperId, starred) => post(API_BASE + '/shelf', { paperId, starred: starred === undefined ? undefined : Boolean(starred) }),
+    toggleShelf: (paperId, starred) => post(API_BASE + '/shelf', { paperId, starred: starred === undefined ? undefined : Boolean(starred) })
+      .then((res) => {
+        kbrBus.emit('star', { paperId, starred: Boolean(res?.starred ?? starred) });
+        return res;
+      }),
     // --- 自定义集合（Zotero Collections） ---
     // 集合归属只写 state.json：知识库本身仍然只读。
     listCollections: () => getJson(API_BASE + '/collections'),
@@ -8975,7 +9258,8 @@ function ReaderTitle({ t, useTabInfo }) {
   const info = useTabInfo ? useTabInfo() : {};
   const tab = info?.tab;
   const id = tab?.navigation?.params?.id || parsePaperAddress(tab?.navigation?.address);
-  const label = tab?.navigation?.params?.title || id || t('reader');
+  const fallback = typeof t === 'function' ? t('reader') : '论文阅读';
+  const label = tab?.navigation?.params?.title || id || fallback;
   return h('span', { title: String(label) }, truncate(String(label), 48));
 }
 
@@ -9021,6 +9305,7 @@ function buildRegistration() {
         disposers.push(ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab.title',
           key: LIBRARY_TAB_ID,
+          locale: NS,
         }, WorkspaceTitle)));
       } catch (error) { console.warn(`[${NS}] library title register failed`, error); }
 
@@ -9047,6 +9332,7 @@ function buildRegistration() {
         disposers.push(ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab.title',
           key: READER_TAB_ID,
+          locale: NS,
         }, ReaderTitle)));
       } catch (error) { console.warn(`[${NS}] reader title register failed`, error); }
 
@@ -9079,6 +9365,7 @@ function buildRegistration() {
         scale: SCALE,
         // 侧栏只注册一个 body 了，测试与预览脚本需要直接取到各个面板。
         panels: { LibraryPanel, WorkspacePanel, ReviewPanel, ReaderBody },
+        bus: kbrBus,
         // PDF 阅读器的纯 UI 组件：渲染冒烟测试直接挂载，不必造 PDF 引擎。
         pdf: { PdfToolbar, PdfSelectionBubble },
       };

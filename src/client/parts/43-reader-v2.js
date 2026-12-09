@@ -244,10 +244,11 @@ function PdfToolbar(props) {
   const {
     t, page, pageCount, pageLabels, zoomLabel, scrollMode, dark, rotation, focusMode,
     tocOpen, findOpen, thumbsOpen, bookmarksOpen, bookmarkCount, relatedOpen,
-    drawerOpen, annotCount, hasPdf,
+    drawerOpen, annotCount, hasPdf, read, starred,
     onGoto, onZoomIn, onZoomOut, onToggleToc, onToggleFind, onToggleDrawer,
     onFitWidth, onFitPage, onToggleScroll, onToggleDark, onRotate, onToggleFocus,
     onToggleThumbs, onToggleBookmarks, onToggleRelated, onOpenPdf,
+    onToggleRead, onToggleStar,
   } = props;
   const [moreOpen, setMoreOpen] = kbrUseState(false);
   const moreRef = kbrUseRef(null);
@@ -298,6 +299,9 @@ function PdfToolbar(props) {
         moreOpen
           ? h('div', { className: 'kbr-pdf-more', role: 'menu' },
             menuItem('scroll', 'scroll', t('scrollOn'), onToggleScroll, scrollMode),
+            // 已读/星标放进 ···：阅读器里顺手就能标记，清单那边通过事件同步。
+            menuItem('read', read ? 'check' : 'book', read ? t('unmarkRead') : t('markRead'), onToggleRead, Boolean(read)),
+            menuItem('star', 'star', starred ? t('unstar') : t('star'), onToggleStar, Boolean(starred)),
             menuItem('fitWidth', 'fit', t('zoomFit'), onFitWidth),
             menuItem('fitPage', 'fitPage', t('zoomFitPage'), onFitPage),
             menuItem('rotate', 'rotate', t('rotatePage') + ' ' + rotation + '°', onRotate),
@@ -535,6 +539,8 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const [paperBusy, setPaperBusy] = kbrUseState(false);
   const [paperProgress, setPaperProgress] = kbrUseState({ done: 0, total: 0 });
   const [paperNoText, setPaperNoText] = kbrUseState(false);
+  // 阅读器里也能改已读/星标；和清单双向同步靠 kbrBus。
+  const [starred, setStarred] = kbrUseState(false);
 
   const rootRef = kbrUseRef(null);
   const stageRef = kbrUseRef(null);
@@ -566,6 +572,58 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     setRecent([]);
     setBookmarksOpen(false);
   }, [id]);
+
+  // 星标状态：清单里标过核心的，阅读器打开时就该是选中态。
+  kbrUseEffect(() => {
+    let alive = true;
+    const fn = faceRef.current?.listShelf;
+    if (typeof fn !== 'function') return () => { alive = false; };
+    Promise.resolve()
+      .then(() => fn.call(faceRef.current))
+      .then((data) => {
+        if (!alive || !Array.isArray(data?.shelf)) return;
+        setStarred(data.shelf.some((item) => String(item.paperId) === String(id)));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [id, face]);
+
+  // 清单那边改了同一篇的已读/星标，阅读器开着的这一份也要跟上。
+  kbrUseEffect(() => kbrBus.on((kind, payload) => {
+    if (!payload) return;
+    const target = String(payload.id || payload.paperId || '');
+    if (target !== String(id)) return;
+    if (kind === 'read') {
+      setDetail((prev) => (prev ? { ...prev, paper: { ...prev.paper, read: Boolean(payload.read) } } : prev));
+    } else if (kind === 'star') {
+      setStarred(Boolean(payload.starred));
+    }
+  }), [id]);
+
+  // 阅读器内标记：先等 Host 成功再改本地，失败给出错误而不是假装成功。
+  const toggleReadState = () => {
+    const next = !detail?.paper?.read;
+    Promise.resolve()
+      .then(() => faceRef.current?.setRead?.(id, next))
+      .then(() => {
+        setDetail((prev) => (prev ? { ...prev, paper: { ...prev.paper, read: next } } : prev));
+        notify(next ? t('readToast') : t('unreadToast'));
+      })
+      .catch((err) => setError(err?.message || t('loadError')));
+  };
+
+  const toggleStarState = () => {
+    const fn = faceRef.current?.toggleShelf;
+    if (typeof fn !== 'function') return;
+    const next = !starred;
+    Promise.resolve()
+      .then(() => fn.call(faceRef.current, id, next))
+      .then((res) => {
+        setStarred(Boolean(res?.starred ?? next));
+        notify(next ? t('starToast') : t('unstarToast'));
+      })
+      .catch((err) => setError(err?.message || t('loadError')));
+  };
 
   kbrUseEffect(() => {
     let alive = true;
@@ -1716,6 +1774,10 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
       drawerOpen: notesOpen,
       annotCount: annotations.length,
       hasPdf: Boolean(detail?.paper?.hasPdf),
+      read: Boolean(detail?.paper?.read),
+      starred,
+      onToggleRead: toggleReadState,
+      onToggleStar: toggleStarState,
       onGoto: goto,
       onZoomIn: () => stepZoom(1),
       onZoomOut: () => stepZoom(-1),

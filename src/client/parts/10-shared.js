@@ -14,6 +14,26 @@ const SCALE = 150 / 72; // 150 dpi 页图 与 72 dpi pdftotext 词框 的坐标�
 const ZOOM_STEPS = [100, 125, 150, 200, 250, 300, 400];
 const PAGE_ROWS = 120;
 
+// 清单与阅读器是两个 tab，但共享同一份 Host 状态（已读/星标/进度）。
+// 阅读器里翻页或标记已读后，清单可能还挂在后台；这个总线把变更推过去，
+// 切回来不用手动刷新；反过来清单里改的星标/已读也会推给阅读器。
+function createKbrBus() {
+  const listeners = new Set();
+  return {
+    on(listener) {
+      if (typeof listener !== 'function') return () => {};
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    emit(kind, payload) {
+      for (const listener of Array.from(listeners)) {
+        try { listener(kind, payload); } catch { /* 一个面板出错不能影响另一个 */ }
+      }
+    },
+  };
+}
+const kbrBus = createKbrBus();
+
 // 矩阵列的中文名在前端定一份：服务端只给 key，标题本地化留给 i18n。
 // 顺序与 lib/review.js 的 MATRIX_COLUMNS 一致，找不到的 key 原样显示。
 const COLUMN_LABELS = [
@@ -279,6 +299,13 @@ const CSS_CHUNKS = [`
   --kbr-warn: var(--dsw-alias-state-warn-primary, #b26a00);
   --kbr-danger: var(--dsw-alias-state-error-primary, #c33);
   --kbr-ok: var(--dsw-alias-state-success-primary, #1a7f4b);
+  --kbr-star: var(--dsw-alias-state-warn-primary, #d97706);
+  --kbr-accent-fg: #fff;
+  --kbr-selected-bg: color-mix(in srgb, var(--kbr-accent) 11%, transparent);
+  --kbr-primary-weak: color-mix(in srgb, var(--kbr-accent) 12%, transparent);
+  --kbr-primary-fg: color-mix(in srgb, var(--kbr-accent) 55%, var(--kbr-fg));
+  --kbr-selected-line: color-mix(in srgb, var(--kbr-accent) 46%, transparent);
+  --kbr-divider: color-mix(in srgb, var(--kbr-line) 58%, transparent);
   --kbr-r: var(--dsw-radius-md, 8px);
   --kbr-r-sm: var(--dsw-radius-sm, 6px);
   --kbr-r-lg: var(--dsw-radius-lg, 12px);
@@ -453,7 +480,7 @@ const CSS_CHUNKS = [`
   background: transparent; color: var(--kbr-fg3); cursor: pointer;
 }
 .kbr-starbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
-.kbr-starbtn.on { color: #d97706; }
+.kbr-starbtn.on { color: var(--kbr-star); }
 .kbr-starbtn.on .kbr-ico { fill: currentColor; stroke: currentColor; }
 .kbr-starbtn:not(.on) .kbr-ico { fill: none; }
 /* 没星标时也淡出（和已读勾一致），但一旦标上就常驻——标了核心参考就该一眼看见。 */
@@ -461,7 +488,7 @@ const CSS_CHUNKS = [`
 .kbr-row:hover .kbr-starbtn, .kbr-row:focus-within .kbr-starbtn { opacity: 1; }
 .kbr-starbtn.on { opacity: 1; }
 /* 标了核心的行：左边条换成琥珀色，扫清单时一眼挑出那几篇。 */
-.kbr-row.starred .kbr-row-gutter { background: #d97706; }
+.kbr-row.starred .kbr-row-gutter { background: var(--kbr-star); }
 
 .kbr-readbtn {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
@@ -907,7 +934,7 @@ const CSS_CHUNKS = [`
 .kbr-bubble.compact { justify-content: space-between; gap: 0; }
 .kbr-bubble.compact .kbr-act { flex: 1 1 auto; justify-content: center; padding: 0 4px; font-size: 11.5px; gap: 3px; }
 .kbr-bubble .kbr-act.primary { background: var(--kbr-accent-weak); }
-.kbr-bubble .kbr-act.primary:hover { background: var(--kbr-accent); color: #fff; }
+.kbr-bubble .kbr-act.primary:hover { background: var(--kbr-accent); color: var(--kbr-accent-fg); }
 .kbr-bubble-count {
   font-size: 10.5px; color: var(--kbr-fg3); padding: 0 5px 0 2px;
   font-variant-numeric: tabular-nums; white-space: nowrap;
@@ -932,7 +959,7 @@ const CSS_CHUNKS = [`
 .kbr-selbubble-act span { overflow: hidden; text-overflow: ellipsis; }
 .kbr-selbubble-act:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
 .kbr-selbubble-act.primary { background: var(--kbr-accent-weak); color: var(--kbr-accent); font-weight: 600; }
-.kbr-selbubble-act.primary:hover { background: var(--kbr-accent); color: #fff; }
+.kbr-selbubble-act.primary:hover { background: var(--kbr-accent); color: var(--kbr-accent-fg); }
 .kbr-selbubble-act:disabled { opacity: .45; cursor: default; }
 .kbr-selbubble .kbr-markmodes { display: flex; gap: 1px; }
 .kbr-selbubble .kbr-markmode { width: 22px; height: 22px; }
@@ -1367,6 +1394,143 @@ const CSS_CHUNKS = [`
 .kbr-lib.narrow .kbr-listbar { padding-left: 8px; padding-right: 8px; }
 .kbr-lib.narrow .kbr-sortsel { font-size: 10.5px; }
 
+
+/* ==========================================================================
+ * 侧栏密度与视觉层级打磨（380–600px）
+ * 目标：Zotero 7 那种「一块面板、两层层次、分隔线代替卡片边框」的观感。
+ * 规则集中放在这里覆盖上面的基础样式，改密度不用满文件找。
+ * ======================================================================== */
+.kbr-lib-head {
+  padding: 8px 10px 6px; gap: 6px;
+  border-bottom: 1px solid var(--kbr-divider);
+}
+.kbr-search .kbr-input {
+  height: 28px; border-color: transparent; font-size: 12px;
+  background: color-mix(in srgb, var(--kbr-fg) 6%, transparent);
+}
+.kbr-search .kbr-input:hover { background: color-mix(in srgb, var(--kbr-fg) 8%, transparent); }
+.kbr-search .kbr-input:focus { background: var(--kbr-surface); border-color: var(--kbr-accent); }
+.kbr-search .kbr-ico { left: 9px; }
+.kbr-lib-top { min-height: 22px; gap: 4px; }
+.kbr-lib-navbtn {
+  height: 22px; padding: 0 6px; border-color: transparent; background: transparent;
+}
+.kbr-lib-navbtn:hover { background: var(--kbr-hover); }
+.kbr-lib-navbtn.on { background: var(--kbr-selected-bg); border-color: transparent; }
+.kbr-crumb { font-size: 11px; gap: 1px; }
+.kbr-crumb-n { font-size: 10px; }
+
+/* 分类树：外框卡片去掉，用低对比底色承托；选中态用强调条 + 弱底 */
+.kbr-nav {
+  margin: 0 6px 6px; padding: 3px 2px; border: 0; border-radius: 7px;
+  background: color-mix(in srgb, var(--kbr-fg) 3.5%, transparent);
+  max-height: min(42vh, 320px);
+}
+.kbr-nav-sechead { padding: 3px 6px; font-size: 9.5px; letter-spacing: .05em; }
+.kbr-nav-row { min-height: 22px; padding: 1px 6px; border-radius: 5px; }
+.kbr-nav-row:hover { background: var(--kbr-hover); }
+.kbr-nav-row.on {
+  background: var(--kbr-selected-bg); color: var(--kbr-primary-fg);
+  box-shadow: inset 2px 0 0 var(--kbr-accent); font-weight: 650;
+}
+.kbr-nav-row.on .kbr-nav-count { color: inherit; opacity: .72; }
+.kbr-tagbtn { height: 20px; background: transparent; border-color: var(--kbr-line-soft); }
+.kbr-tagbtn:hover { background: var(--kbr-hover); border-color: transparent; }
+.kbr-tagbtn.on { background: var(--kbr-selected-bg); border-color: var(--kbr-selected-line); color: var(--kbr-primary-fg); }
+
+/* 今日推荐：从卡片降为一块轻提示 */
+.kbr-today {
+  margin: 7px 10px 4px; padding: 8px 9px 9px; border: 0; border-radius: 8px;
+  background: color-mix(in srgb, var(--kbr-accent) 6%, transparent);
+}
+.kbr-today:hover { background: color-mix(in srgb, var(--kbr-accent) 10%, transparent); border-color: transparent; }
+.kbr-today-title { font-size: 12.6px; -webkit-line-clamp: 2; }
+.kbr-today-go { right: 8px; bottom: 8px; }
+
+/* 排序/分组：默认无边框，悬停给反馈，像列表的「工具条」而不是表单 */
+.kbr-listbar { padding: 0 8px 5px; gap: 4px; }
+.kbr-sortsel, .kbr-groupbtn {
+  height: 22px; border-color: transparent; background: transparent; color: var(--kbr-fg2);
+}
+.kbr-sortsel:hover, .kbr-groupbtn:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-sortsel { padding-left: 5px; }
+.kbr-tagclear { height: 22px; }
+
+/* 列表行：压紧行高、收敛分隔线；选中行与悬停层区分开 */
+.kbr-row { padding: 7px 6px 7px 9px; gap: 5px; border-bottom: 1px solid var(--kbr-divider); }
+.kbr-row:hover { background: var(--kbr-hover); }
+.kbr-row.on { background: var(--kbr-selected-bg); }
+.kbr-row.on .kbr-row-title { color: var(--kbr-primary-fg); }
+.kbr-row.on:hover { background: color-mix(in srgb, var(--kbr-accent) 15%, transparent); }
+.kbr-row.on .kbr-row-gutter { background: var(--kbr-accent); }
+.kbr-row-title { font-size: 12.4px; line-height: 1.42; }
+.kbr-row-meta { font-size: 10.5px; gap: 4px; }
+.kbr-row-tags { margin-top: 1px; }
+.kbr-row-tags .kbr-tag { line-height: 1.55; }
+.kbr-starbtn, .kbr-readbtn, .kbr-row-actbtn { width: 21px; height: 21px; }
+.kbr-row.on .kbr-starbtn, .kbr-row.on .kbr-readbtn, .kbr-row.on .kbr-row-actbtn { opacity: 1; }
+.kbr-row-actions { gap: 0; }
+
+/* 行内展开区：不再是一张小卡片，而是带左引导线的从属块 */
+.kbr-row-detail {
+  margin: 0 6px 8px 15px; padding: 2px 4px 6px 9px;
+  border: 0; border-left: 2px solid var(--kbr-divider); border-radius: 0;
+  background: transparent;
+}
+.kbr-detail-title { font-size: 9.5px; }
+.kbr-detail-text { font-size: 11.4px; line-height: 1.6; }
+.kbr-detail-chip { background: color-mix(in srgb, var(--kbr-fg) 6%, transparent); }
+.kbr-detail-chip.accent { background: var(--kbr-selected-bg); color: var(--kbr-accent); }
+.kbr-assignlist { max-height: 150px; }
+.kbr-assignrow { min-height: 24px; }
+.kbr-assignrow input { accent-color: var(--kbr-accent); }
+
+/* 工作台 tab：药丸 → 下划线式，少一层填充色 */
+.kbr-ws-head { padding: 0 8px; gap: 2px; }
+.kbr-rv-tab, .kbr-ws-tab {
+  height: 30px; padding: 0 8px; border-radius: 0; background: transparent; position: relative;
+}
+.kbr-rv-tab:hover, .kbr-ws-tab:hover { background: transparent; color: var(--kbr-fg); }
+.kbr-rv-tab:hover::after, .kbr-ws-tab:hover::after {
+  content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px;
+  background: var(--kbr-line); border-radius: 2px;
+}
+.kbr-rv-tab.on, .kbr-ws-tab.on {
+  background: transparent; color: var(--kbr-accent); font-weight: 650;
+  box-shadow: inset 0 -2px 0 var(--kbr-accent);
+}
+.kbr-rv-tab.on::after, .kbr-ws-tab.on::after { content: none; }
+
+/* AI 带读：默认只占一条 26px 的单行工具条，点标题才展开四段式 */
+.kbr-guide { border-bottom: 1px solid var(--kbr-divider); background: transparent; }
+.kbr-guide-head { min-height: 26px; padding: 3px 9px; gap: 5px; }
+.kbr-guide-head .kbr-ico { color: var(--kbr-accent); }
+.kbr-guide-name { font-size: 11px; font-weight: 600; }
+.kbr-guide-teaser { font-size: 10.6px; }
+.kbr-guide-head.open { border-bottom: 1px solid var(--kbr-divider); }
+.kbr-guide-body { padding: 8px 10px 9px; gap: 8px; max-height: 40vh; }
+.kbr-facts { gap: 7px; }
+.kbr-fact-v { font-size: 11.8px; }
+
+/* 划词浮条：消费 token；深色阅读器里用 dark-pdf 的 raised/fg 覆盖 */
+.kbr-selbubble { background: var(--kbr-raised); border: 1px solid var(--kbr-divider); }
+.kbr-selbubble-act.primary { background: var(--kbr-primary-weak); color: var(--kbr-primary-fg); }
+.kbr-selbubble-act.primary:hover {
+  background: color-mix(in srgb, var(--kbr-accent) 20%, transparent);
+  color: var(--kbr-primary-fg);
+}
+.kbr-selbubble-sep { background: var(--kbr-divider); }
+.kbr-selbubble .kbr-markmode.on { background: var(--kbr-selected-bg); color: var(--kbr-accent); }
+
+/* 集合勾选弹层：行悬停用弱底，选中勾用 accent，深色下也是一套 token */
+.kbr-assignrow:hover { background: var(--kbr-hover); color: var(--kbr-fg); }
+.kbr-nav-input { border-color: var(--kbr-selected-line); }
+
+/* 深色主题（DSH 全局 token 变化时）下强调文字需要更亮一档，避免小字号对比不足 */
+@media (prefers-color-scheme: dark) {
+  .kbr-root { --kbr-selected-bg: color-mix(in srgb, var(--kbr-accent) 16%, transparent); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kbr-root * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
@@ -1393,6 +1557,13 @@ const CSS_CHUNKS = [`
   --kbr-warn: #e0a14a;
   --kbr-danger: #ff8585;
   --kbr-ok: #62c795;
+  --kbr-star: #f0b24a;
+  --kbr-accent-fg: #0b1220;
+  --kbr-selected-bg: color-mix(in srgb, var(--kbr-accent) 20%, transparent);
+  --kbr-primary-weak: color-mix(in srgb, var(--kbr-accent) 12%, transparent);
+  --kbr-primary-fg: color-mix(in srgb, var(--kbr-accent) 85%, var(--kbr-fg));
+  --kbr-selected-line: color-mix(in srgb, var(--kbr-accent) 60%, transparent);
+  --kbr-divider: color-mix(in srgb, var(--kbr-line) 80%, transparent);
   background: var(--kbr-sunken);
   color: var(--kbr-fg);
 }

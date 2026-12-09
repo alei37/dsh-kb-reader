@@ -157,7 +157,8 @@ function nextGroupMode(mode) {
 // —— 小组件 ----------------------------------------------------------------
 
 function WorkspaceTitle({ t }) {
-  return h('span', null, t('workspace'));
+  // title slot 的注入依赖 DSH 版本；拿不到 t 时回退到默认文案而不是抛错。
+  return h('span', null, typeof t === 'function' ? t('workspace') : '文献阅读');
 }
 
 function LibraryToolbar({ t, value, onChange }) {
@@ -543,7 +544,7 @@ function RowAssign(props) {
 
 function LibraryRow(props) {
   const {
-    t, paper, onOpen, onToggleRead, onToggleStar, starred, expanded, collecting,
+    t, paper, onOpen, onToggleRead, onToggleStar, starred, expanded, collecting, selected,
     onTogglePreview, onToggleCollect, onToggleTag, collections, collectionIds,
     onAssignToggle, onCreateCollection, tagFilter,
   } = props;
@@ -569,7 +570,7 @@ function LibraryRow(props) {
 
   return h('div', { className: `kbr-row-wrap${expanded || collecting ? ' open' : ''}` },
     h('div', {
-      className: `kbr-row${paper.read ? ' done' : ' unread'}${readTo ? ' reading' : ''}${starred ? ' starred' : ''}`,
+      className: `kbr-row${paper.read ? ' done' : ' unread'}${readTo ? ' reading' : ''}${starred ? ' starred' : ''}${selected ? ' on' : ''}`,
       role: 'button',
       tabIndex: 0,
       title: readTo ? `${paper.title}\n${t('resumedHint')}` : paper.title,
@@ -646,6 +647,9 @@ function LibraryRow(props) {
 
 // —— 面板 ------------------------------------------------------------------
 
+// 阅读 tab 可能把清单卸载重挂；记住刚点开的论文，回来仍能高亮那一行。
+let kbrLastOpenedPaper = '';
+
 const LIB_SMART_VIEWS = [
   { key: 'all', labelKey: 'navAll', icon: 'layers' },
   { key: 'reading', labelKey: 'navReading', icon: 'scroll' },
@@ -687,6 +691,8 @@ function LibraryPanel(props) {
   const [sortBy, setSortBy] = kbrUseState('yearDesc');
   const [groupBy, setGroupBy] = kbrUseState('year');
   const [expandedRows, setExpandedRows] = kbrUseState(() => new Set());
+  // 刚点开的那一行在清单里保持选中高亮，切回来知道刚才读的是哪篇。
+  const [openedId, setOpenedId] = kbrUseState(kbrLastOpenedPaper);
   const [collectRows, setCollectRows] = kbrUseState(() => new Set());
   const [closedFolders, setClosedFolders] = kbrUseState(() => new Set());
   const [closedCollections, setClosedCollections] = kbrUseState(() => new Set());
@@ -760,6 +766,32 @@ function LibraryPanel(props) {
   }, [loadPapers, getProgress, listShelf, listCollections, t]);
 
   kbrUseEffect(() => { refresh(); }, [refresh]);
+
+  // 阅读器里翻页 / 标记已读 / 星标后，清单还挂在后台时直接就地更新，
+  // 切回来不用重新拉一遍 /papers。
+  kbrUseEffect(() => kbrBus.on((kind, payload) => {
+    if (!payload) return;
+    if (kind === 'read') {
+      setPapers((prev) => (prev || []).map((paper) => (
+        String(paper.id) === String(payload.id) ? { ...paper, read: Boolean(payload.read) } : paper
+      )));
+    } else if (kind === 'progress') {
+      setPapers((prev) => (prev || []).map((paper) => {
+        if (String(paper.id) !== String(payload.id)) return paper;
+        const at = Number(payload.at) || 0;
+        const mine = Number(paper.progressAt) || 0;
+        // 事件可能乱序到达：只接受更新的时间戳，避免「读到 9」被旧事件盖回 3。
+        if (at && mine > at) return paper;
+        return { ...paper, progressPage: Number(payload.page) || 0, progressAt: at || mine };
+      }));
+    } else if (kind === 'star') {
+      setShelf((prev) => (payload.starred
+        ? (prev.some((item) => item.paperId === payload.paperId)
+          ? prev
+          : [{ paperId: payload.paperId, label: '', addedAt: Date.now() }, ...prev])
+        : prev.filter((item) => item.paperId !== payload.paperId)));
+    }
+  }), []);
 
 
   const all = papers || [];
@@ -1048,6 +1080,11 @@ function LibraryPanel(props) {
     onCreateChild: (parentId) => startCreate(parentId),
   };
 
+  const openPaperFromList = (paperId, page, paperTitle) => {
+    kbrLastOpenedPaper = String(paperId);
+    setOpenedId(kbrLastOpenedPaper);
+    openPaper(paperId, page, paperTitle);
+  };
   const showToday = nav.kind === 'smart' && nav.key === 'all' && !needle && tagFilter.length === 0 && pick && !loading;
   const searching = Boolean(needle);
 
@@ -1112,7 +1149,7 @@ function LibraryPanel(props) {
           h(TagCloud, { t, tags: tagCloud, selected: tagFilter, onToggle: toggleTag, onClear: () => setTagFilter([]) })))
       : null,
     showToday ? h(TodayCard, {
-      t, paper: pick, onOpen: openPaper, onShuffle: () => setSalt((value) => value + 1),
+      t, paper: pick, onOpen: openPaperFromList, onShuffle: () => setSalt((value) => value + 1),
     }) : null,
     error
       ? h('div', { className: 'kbr-errorbar' },
@@ -1164,8 +1201,9 @@ function LibraryPanel(props) {
               starred: starredIds.has(paper.id),
               expanded: expandedRows.has(paper.id),
               collecting: collectRows.has(paper.id),
+              selected: openedId === paper.id,
               tagFilter,
-              onOpen: openPaper,
+              onOpen: openPaperFromList,
               onToggleRead: toggleRead,
               onToggleStar: toggleStar,
               onToggleTag: toggleTag,

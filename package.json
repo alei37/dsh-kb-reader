@@ -1,6 +1,6 @@
 {
   "name": "dsh-kb-reader",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "license": "MIT",
   "description": "在 DSH 原生右侧栏里阅读已有文献知识库（PDF/文本/图页），AI 带读、划词翻译、引用回原页、带页码写回笔记。",
   "type": "module",

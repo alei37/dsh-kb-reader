@@ -120,5 +120,8 @@ assert.equal(internals.parsePaperAddress(internals.paperAddress('a/b')), 'a/b');
 assert.equal(internals.scale, 150 / 72);
 assert.ok(internals.todayPick([{ id: 'a' }, { id: 'b' }]));
 assert.equal(internals.findWordsForText('你好', [{ text: '你' }, { text: '好' }, { text: 'x' }]).length, 2);
+// 清单/阅读器共享状态总线：翻页、已读、星标靠它跨 tab 同步。
+assert.equal(typeof internals.bus?.on, 'function', 'state bus must expose on()');
+assert.equal(typeof internals.bus?.emit, 'function', 'state bus must expose emit()');
 
 process.stdout.write('client verification passed\n');

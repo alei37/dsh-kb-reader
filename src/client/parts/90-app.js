@@ -48,12 +48,20 @@ function createKbrFace(ctx, t) {
     }),
     translate: (text, to) => post(`${API_BASE}/translate`, { text, to }),
     addTranslation: (id, page, item) => post(`${API_BASE}/state`, { op: 'addTranslation', id, page, item }),
-    setRead: (id, read) => post(`${API_BASE}/state`, { op: read ? 'markRead' : 'unmarkRead', id }),
+    setRead: (id, read) => post(`${API_BASE}/state`, { op: read ? 'markRead' : 'unmarkRead', id })
+      .then((res) => {
+        kbrBus.emit('read', { id, read: Boolean(read) });
+        return res;
+      }),
     // 续读：记「最后停在那一页」，下次打开自动跳回去。
     // 本地先写一份（老 Host 不支持 setPage 时也不丢），再顺手同步给 Host。
     setProgress: (id, page) => {
       writeLocalProgress(id, page);
-      return post(`${API_BASE}/state`, { op: 'setPage', id, page }).catch(() => ({}));
+      const emit = (at) => kbrBus.emit('progress', { id, page: Number(page) || 1, at });
+      return post(`${API_BASE}/state`, { op: 'setPage', id, page })
+        .then((res) => { emit(Number(res?.at) || Date.now()); return res; })
+        // 老 Host 没 setPage 时本地进度也要能同步给清单。
+        .catch(() => { emit(Date.now()); return {}; });
     },
     getProgress: () => getJson(`${API_BASE}/state`)
       .then((state) => (isRecord(state?.progress) ? state.progress : {}))
@@ -83,7 +91,11 @@ function createKbrFace(ctx, t) {
     paperRelated: (id) => getJson(`${API_BASE}/review/snowball/${encodeURIComponent(id)}`).catch(() => null),
     // --- 核心参考架（星标） ---
     listShelf: () => getJson(API_BASE + '/shelf'),
-    toggleShelf: (paperId, starred) => post(API_BASE + '/shelf', { paperId, starred: starred === undefined ? undefined : Boolean(starred) }),
+    toggleShelf: (paperId, starred) => post(API_BASE + '/shelf', { paperId, starred: starred === undefined ? undefined : Boolean(starred) })
+      .then((res) => {
+        kbrBus.emit('star', { paperId, starred: Boolean(res?.starred ?? starred) });
+        return res;
+      }),
     // --- 自定义集合（Zotero Collections） ---
     // 集合归属只写 state.json：知识库本身仍然只读。
     listCollections: () => getJson(API_BASE + '/collections'),
@@ -196,7 +208,8 @@ function ReaderTitle({ t, useTabInfo }) {
   const info = useTabInfo ? useTabInfo() : {};
   const tab = info?.tab;
   const id = tab?.navigation?.params?.id || parsePaperAddress(tab?.navigation?.address);
-  const label = tab?.navigation?.params?.title || id || t('reader');
+  const fallback = typeof t === 'function' ? t('reader') : '论文阅读';
+  const label = tab?.navigation?.params?.title || id || fallback;
   return h('span', { title: String(label) }, truncate(String(label), 48));
 }
 
@@ -242,6 +255,7 @@ function buildRegistration() {
         disposers.push(ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab.title',
           key: LIBRARY_TAB_ID,
+          locale: NS,
         }, WorkspaceTitle)));
       } catch (error) { console.warn(`[${NS}] library title register failed`, error); }
 
@@ -268,6 +282,7 @@ function buildRegistration() {
         disposers.push(ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
           name: 'sidebar.right.pane.tab.title',
           key: READER_TAB_ID,
+          locale: NS,
         }, ReaderTitle)));
       } catch (error) { console.warn(`[${NS}] reader title register failed`, error); }
 
