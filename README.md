@@ -97,6 +97,7 @@ v1 明确不做：自己的库/导入去重、全文重排译文、写 frontmatt
 ```bash
 git clone https://github.com/alei37/dsh-lectero.git
 cd dsh-lectero
+npm run build                        # client.js 与 client.pdf.js 都是构建产物，后者不入库
 dsh plugin --profile web add link "$PWD"
 # 首次安装需要让 Host 加载 index.js / lib，重启一次：
 dsh web --no-open
@@ -116,9 +117,9 @@ dataDir: ~/.dsh/lectero         # 默认，存标注/笔记/进度/集合
 ## 校验
 
 ```bash
-npm run build                        # 生成 client.js，并把 PDF.js chunk 复制为包根 client.pdf.js
+npm run build                        # 生成 client.js，并把 PDF.js chunk 复制为包根 client.pdf.js（后者不入库）
 npm run verify                       # 静态检查（注入列表 / tab 注册 / locale / internals）
-npm test                             # 阅读器纯函数 + Host 侧测试（kb 解析 / state / 路由 / 笔记增改删 / 写回冲突 / JSON 截断救回）
+npm test                             # 阅读器纯函数 + Host 侧测试（kb 解析 / state / 路由 / 缓存 / 流式 Range / 写回冲突）+ AI + find + thumbs
 node scripts/test-reader-v2.mjs      # 坐标翻转 / 整词+中文+连字符搜索 / 同行矩形合并 / 页旋转 / 页码标签 / 书签存取
 node scripts/render-smoke.mjs        # 在 vm 里真渲染 client.js 跑交互断言（含综述三面板 + 划词记笔记全链路）
 node scripts/preview.mjs             # headless Chrome 截图到 .preview/（视觉回归用）
@@ -127,7 +128,8 @@ npm run check                        # build / verify / render-smoke / Host 测�
 
 node scripts/live-check.mjs          # 对真实库跑全部 HTTP 端点（BM25 / 四种导出 / 雪球 / 笔记增改删 / 整篇检索 / 缩略图 / 核心架）
 node scripts/test-find.mjs           # 整篇检索的匹配语义（中文子串 / 英文整词 / 多词 AND / NFKC）
-node scripts/test-thumbs.mjs          # 缩略图渲染（缓存 / 越界 / 坏 PDF / 并发去重）
+node scripts/test-thumbs.mjs          # 缩略图渲染（自造单页 PDF / 缓存 / 越界 / 并发去重；没装 mutool 自动跳过渲染断言）
+node scripts/test-ai.mjs              # AI 层：截断 JSON 修复、mock llm 的初始化/翻译/带读/限流/超时/无模型降级
 ```
 
 ## 改完之后如何生效

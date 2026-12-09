@@ -30,9 +30,10 @@
   "scripts": {
     "build": "node scripts/build-client.mjs",
     "verify": "node scripts/verify-client.mjs",
-    "test": "node scripts/test-reader-v2.mjs && node scripts/test-host.mjs && node scripts/test-ai-parse.mjs",
+    "test": "node scripts/test-reader-v2.mjs && node scripts/test-host.mjs && node scripts/test-ai-parse.mjs && node scripts/test-ai.mjs && node scripts/test-find.mjs && node scripts/test-thumbs.mjs",
     "preview": "node scripts/preview.mjs",
-    "check": "node scripts/build-client.mjs && node scripts/verify-client.mjs && node scripts/render-smoke.mjs && npm test"
+    "check": "node scripts/build-client.mjs && node scripts/verify-client.mjs && node scripts/render-smoke.mjs && npm test",
+    "prepack": "node scripts/build-client.mjs"
   },
   "dsh": {
     "bundle": {

@@ -14,6 +14,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 const SRC = resolve(ROOT, 'src/client');
 const OUT = resolve(ROOT, 'client.js');
+// 单一权威文件：vendor/client.pdf.js 入库；包根 client.pdf.js 是构建产物，
+// 已在 .gitignore 里忽略，避免 6.5MB × 2 的重复提交。
 const PDF_VENDOR = resolve(ROOT, 'vendor/client.pdf.js');
 const PDF_OUT = resolve(ROOT, 'client.pdf.js');
 const TMP = resolve(ROOT, 'client.js.tmp.mjs');

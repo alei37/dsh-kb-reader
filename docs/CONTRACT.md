@@ -35,10 +35,10 @@
 |---|---|---|
 | GET | `/health` | `{status:'ok',kbPath,paperCount,aiAvailable,modelLabel}` |
 | GET | `/papers` | `[{id,title,authors,year,type,journal,doi,topic,region,method,tags,related,summary,source,notePath,noteMtime,textPages,figureCount,hasPdf,bodyLength,read,excerptCount,progressPage}]`，按 id 稳定排序；来自笔记 frontmatter + `_raw` 目录统计。`progressPage` = 该篇最后停留的页码（0 表示没读过），清单据此显示「读到 5 / 12」，点行直接续读；`noteMtime` 供写回冲突检测 |
-| GET | `/papers/:id` | `{paper:<上述单项>, pages:[{page,text}], figures:[page数字]}`；pages 来自 `_raw/text/<id>.txt` 的 `=== [page N] ===` 切分；`source:null` 时 hasPdf=false，pages 仍可用 |
+| GET | `/papers/:id` | `{paper:<上述单项>, pages:[{page,text}], figures:[page数字]}`；pages 来自 `_raw/text/<id>.txt`，页标记兼容 `=== [page N] ===` 与旧版 `===== PAGE N =====`（`lib/kb.js` 的共享 `PAGE_RE`）；`source:null` 时 hasPdf=false，pages 仍可用 |
 | GET | `/papers/:id/figure?page=N` | 二进制 `image/png`：`_raw/figures/<id>/pNN.png`（N 两位补零）；缺失 404 |
-| GET | `/papers/:id/pdf` | 二进制 `application/pdf`（笔记 frontmatter source 指向的 PDF），`Content-Disposition: inline` |
-| GET | `/papers/:id/words?page=N` | `{page,width,height,words:[{text,xMin,yMin,xMax,yMax}]}`；用 `pdftotext -bbox -f N -l N <pdf> -` 解析 XHTML `<word>`，坐标单位 = PDF point(72dpi)，客户端按 `150/72` 缩放；`width`/`height` 取 `<page>` 标签的真实页面框（各刊纸张不一，实测 432–612pt），读不到才退回 612×792；内存缓存，缺 PDF 返回 `{words:[],fallback:true}` |
+| GET | `/papers/:id/pdf` | 二进制 `application/pdf`（笔记 frontmatter source 指向的 PDF），`Content-Disposition: inline`；流式输出，带 `Accept-Ranges: bytes` / `ETag`，支持单段 `Range` → `206 Partial Content`，`If-None-Match` 命中 → `304`，非法 Range → `416` |
+| GET | `/papers/:id/words?page=N` | `{page,width,height,words:[{text,xMin,yMin,xMax,yMax}]}`；用 `pdftotext -bbox -f N -l N <pdf> -` 解析 XHTML `<word>`，坐标单位 = PDF point(72dpi)，客户端按 `150/72` 缩放；`width`/`height` 取 `<page>` 标签的真实页面框（各刊纸张不一，实测 432–612pt），读不到才退回 612×792；内存 LRU 缓存（上限 200 页），缺 PDF 返回 `{words:[],fallback:true}` |
 | GET | `/annotations?paperId=` | `{total,annotations:[{id,paperId,page,quote,color,note,bbox,at,updatedAt?}]}`，按 page 升序、同页按 at。`color` ∈ yellow/red/green/blue/purple，缺省 yellow |
 | POST | `/annotations` | body `{paperId,page,quote,color?,note?,bbox?}` → 单条标注。`quote` 空则 400 `invalid_request`（没有原文就不是标注）；论文不存在 404。**同一页同一句重复提交视为改色**：返回同一条 id，评论保留 |
 | PATCH | `/annotations` | body `{id,color?,note?}` → 更新后的单条；不存在 404 |

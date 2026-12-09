@@ -8,9 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isValidId, parseFrontmatter, parseTextPages } from '../lib/kb.js';
+import { PAGE_RE, isValidId, parseFrontmatter, parseTextPages } from '../lib/kb.js';
 import { createState } from '../lib/state.js';
-import { registerRoutes, parseWordBBox, ROUTE_PREFIX } from '../lib/routes.js';
+import { registerRoutes, parseWordBBox, parseByteRange, ROUTE_PREFIX } from '../lib/routes.js';
+import { registerTools } from '../lib/tools.js';
+import { createPaperCache } from '../lib/papers.js';
+import { createLruCache } from '../lib/lru.js';
 import { apply, NAME, resolveDataDir, resolveKbPath } from '../index.js';
 import {
   bibKey, buildMatrix, firstAuthorName, reviewHealth, snowball, toBibtex, toCsv, toMarkdown,
@@ -52,6 +55,9 @@ Some body text.
     + '=== [page 2] ===\n3. Results\nsecond page text\n', 'utf8');
   fs.writeFileSync(path.join(kbPath, '_raw', 'figures', id, 'p01.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
   fs.writeFileSync(path.join(kbPath, 'topic', 'raw', `${id}.pdf`), '%PDF-1.4\n%%EOF\n', 'ascii');
+  // 旧版页标记（`===== PAGE 3 =====`）：全库检索必须认，否则旧格式文献整篇丢页码。
+  fs.writeFileSync(path.join(kbPath, '_raw', 'text', 'legacy-format-paper.txt'),
+    '===== PAGE 3 =====\nlegacy uniqueword page three\n', 'utf8');
 }
 
 function makeRes() {
@@ -61,7 +67,9 @@ function makeRes() {
     headers: {},
     writeHead(status, headers) { this.statusCode = status; Object.assign(this.headers, headers); },
     setHeader(key, value) { this.headers[key] = value; },
-    end(body) { chunks.push(body === undefined ? '' : Buffer.from(body)); },
+    write(chunk) { chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)); return true; },
+    end(body) { if (body !== undefined) chunks.push(Buffer.isBuffer(body) ? body : Buffer.from(body)); },
+    get raw() { return Buffer.concat(chunks); },
     get body() { return Buffer.concat(chunks).toString('utf8'); },
     get json() { return JSON.parse(this.body); },
   };
@@ -79,9 +87,9 @@ function makeWebServer() {
   };
 }
 
-async function call(router, method, urlPath, body) {
+async function call(router, method, urlPath, body, extraHeaders = {}) {
   const res = makeRes();
-  const headers = { host: 'localhost:3080', 'content-type': 'application/json' };
+  const headers = { host: 'localhost:3080', 'content-type': 'application/json', ...extraHeaders };
   const req = body === undefined ? { method, url: urlPath, headers } : {
     method, url: urlPath, headers,
     async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body), 'utf8'); },
@@ -110,6 +118,12 @@ async function main() {
   assert.equal(pages.length, 2);
   assert.equal(pages[1].page, 2);
   assert.equal(pages[1].text, 'b');
+  // 旧版页标记必须同样认：库里有 34 篇 `===== PAGE N =====`，不认就整篇丢页码。
+  assert.equal(PAGE_RE.test('=== [page 7] ==='), true);
+  assert.equal(PAGE_RE.test('===== PAGE 7 ====='), true);
+  const legacyPages = parseTextPages('===== PAGE 1 =====\nold one\n===== PAGE 4 =====\nold four\n');
+  assert.deepEqual(legacyPages.map((page) => page.page), [1, 4]);
+  assert.equal(legacyPages[1].text, 'old four');
 
   // -- state ----------------------------------------------------------------
   const state = createState({ dataDir, logger: console });
@@ -119,17 +133,45 @@ async function main() {
   assert.equal(state.get().translations[id]['2'][0].result, '你好');
   state.unmarkRead(id);
   assert.equal(state.get().read.length, 0);
+  // 连续 flush 不能留下任何临时文件；临时名必须是唯一的（pid+counter+uuid）。
+  for (let i = 0; i < 5; i += 1) state.flush();
+  assert.deepEqual(
+    fs.readdirSync(dataDir).filter((name) => name.includes('.tmp-')),
+    [],
+    'state flush must not leave temp files behind',
+  );
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).read.length, 0);
+
+  const lru = createLruCache(2);
+  lru.set('a', 1);
+  lru.set('b', 2);
+  assert.equal(lru.get('a'), 1, 'hit should refresh recency');
+  lru.set('c', 3);
+  assert.equal(lru.has('b'), false, 'least recently used entry evicted');
+  assert.equal(lru.get('a'), 1);
+  assert.equal(lru.get('c'), 3);
+  assert.equal(lru.size, 2);
 
   // -- routes ---------------------------------------------------------------
   const webServer = makeWebServer();
-  const scanCache = { current: null, get() { return this.current; }, set(v) { this.current = v; }, clear() { this.current = null; } };
+  const paperCache = createPaperCache({ kbPath, state, logger: console });
+  const searchIndex = createSearchIndex({ kbPath });
   const ai = {
     available: () => false,
     modelLabel: () => null,
     translate: async () => { throw new Error('no ai'); },
     guide: async () => { throw new Error('no ai'); },
   };
-  const dispose = registerRoutes({ webServer, service: { kbPath, state, ai, scanCache }, logger: console });
+  const service = {
+    kbPath,
+    state,
+    ai,
+    paperCache,
+    searchIndex,
+    getPapers: () => paperCache.get(),
+    invalidatePapers: () => paperCache.invalidate(),
+  };
+  const dispose = registerRoutes({ webServer, service, logger: console });
   assert.equal(webServer.routes.length, 1);
   assert.equal(ROUTE_PREFIX, '/lectero/api', 'route prefix should be /lectero/api');
   assert.equal(webServer.routes[0].path, ROUTE_PREFIX);
@@ -145,6 +187,13 @@ async function main() {
   assert.equal(geom.words.length, 1);
   assert.equal(geom.words[0].text, '第');
   assert.equal(parseWordBBox('<page></page>', null, null).width, 612); // 老 PDF 缺 page 属性时兜底
+  assert.equal(parseByteRange(undefined, 100), null);
+  assert.deepEqual(parseByteRange('bytes=0-4', 100), { start: 0, end: 4, length: 5 });
+  assert.deepEqual(parseByteRange('bytes=95-', 100), { start: 95, end: 99, length: 5 });
+  assert.deepEqual(parseByteRange('bytes=-10', 100), { start: 90, end: 99, length: 10 });
+  assert.deepEqual(parseByteRange('bytes=999-', 100), { unsatisfied: true });
+  assert.deepEqual(parseByteRange('bytes=5-2', 100), { unsatisfied: true });
+  assert.deepEqual(parseByteRange('items=0-1', 100), { unsatisfied: true });
 
   let res = await call(webServer.routes[0], 'GET', `${base}/health`);
   assert.equal(res.json.ok, true);
@@ -158,7 +207,39 @@ async function main() {
   const noteMtime = res.json.data.paper.noteMtime;
 
   res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/figure?page=1`);
-  assert.ok(res.body.length > 0);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['content-type'], 'image/png');
+  assert.equal(res.raw.length, 8, 'figure bytes must be streamed verbatim');
+  assert.equal(res.headers['content-length'], 8);
+
+  // PDF：流式 + Range/ETag。fixture 里的“PDF”只要字节正确即可验证头与切片。
+  const fixturePdf = fs.readFileSync(path.join(kbPath, 'topic', 'raw', `${id}.pdf`));
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/pdf`);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['content-type'], 'application/pdf');
+  assert.equal(res.headers['accept-ranges'], 'bytes');
+  assert.match(res.headers.etag, /^"[0-9a-f]+-[0-9a-f]+"$/);
+  assert.ok(res.raw.equals(fixturePdf), 'full pdf must stream byte-for-byte');
+  const pdfEtag = res.headers.etag;
+
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/pdf`, undefined, { range: 'bytes=0-3' });
+  assert.equal(res.statusCode, 206);
+  assert.equal(res.headers['content-range'], `bytes 0-3/${fixturePdf.length}`);
+  assert.equal(res.headers['content-length'], 4);
+  assert.equal(res.raw.toString('latin1'), '%PDF');
+
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/pdf`, undefined, { range: 'bytes=-4' });
+  assert.equal(res.statusCode, 206);
+  assert.equal(res.raw.toString('latin1'), fixturePdf.subarray(-4).toString('latin1'));
+
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/pdf`, undefined, { range: 'bytes=999-' });
+  assert.equal(res.statusCode, 416);
+  assert.equal(res.headers['content-range'], `bytes */${fixturePdf.length}`);
+  assert.equal(res.json.error.code, 'invalid_request');
+
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/pdf`, undefined, { 'if-none-match': pdfEtag });
+  assert.equal(res.statusCode, 304);
+  assert.equal(res.raw.length, 0, '304 must not carry a body');
 
   res = await call(webServer.routes[0], 'GET', `${base}/papers/${id}/words?page=1`);
   assert.equal(res.json.ok, true);
@@ -188,12 +269,34 @@ async function main() {
   const noteAfter = fs.readFileSync(path.join(kbPath, 'topic', 'notes', `${id}.md`), 'utf8');
   assert.ok(noteAfter.includes('## AI 助读摘录'));
   assert.ok(noteAfter.includes('[p2] 结论需要核对'));
+  assert.deepEqual(
+    fs.readdirSync(path.join(kbPath, 'topic', 'notes')).filter((name) => name.includes('.tmp-')),
+    [],
+    'atomic writeback must clean its temp file',
+  );
 
   res = await call(webServer.routes[0], 'POST', `${base}/writeback`, {
     id, page: 2, note: 'stale write', text: 'x', expectedMtime: noteMtime,
   });
   assert.equal(res.json.ok, false);
   assert.equal(res.json.error.code, 'note_changed');
+
+  // -- 论文快照：TTL 内复用同一个对象；invalidate 之后立刻重建 ----------------
+  {
+    const noteFile = path.join(kbPath, 'topic', 'notes', `${id}.md`);
+    const originalNote = fs.readFileSync(noteFile, 'utf8');
+    const cache = createPaperCache({ kbPath, state, logger: console });
+    const first = cache.get();
+    assert.equal(cache.get(), first, 'TTL cache must reuse the same snapshot object');
+    fs.writeFileSync(noteFile, originalNote.replace('A Test Paper', 'A Renamed Paper'), 'utf8');
+    assert.equal(cache.get().papers[0].title, 'A Test Paper', 'TTL must not rescan within 5s');
+    cache.invalidate();
+    assert.equal(cache.get().papers[0].title, 'A Renamed Paper', 'invalidate must force a rescan');
+    fs.writeFileSync(noteFile, originalNote, 'utf8');
+    cache.invalidate();
+    // 路由用的是 service 上的共享缓存，测试改过文件后要让它也失效。
+    service.invalidatePapers();
+  }
 
   // -- review: 矩阵 / 导出 / 雪球 -----------------------------------------
   // 多行 flow 数组是真实笔记最常见的写法（589/623 篇），解析不出来就等于
@@ -266,6 +369,10 @@ async function main() {
   const noMarkers = splitPages('just one blob\nof text');
   assert.equal(noMarkers.length, 1);
   assert.equal(noMarkers[0].page, 1);
+  const legacySplit = splitPages('===== PAGE 2 =====\nold alpha\n');
+  assert.equal(legacySplit.length, 1);
+  assert.equal(legacySplit[0].page, 2, 'search must reuse kb PAGE_RE so old markers keep their page number');
+  assert.equal(legacySplit[0].text, 'old alpha');
 
   const index = createSearchIndex({ kbPath });
   const found = index.search('second page');
@@ -273,6 +380,11 @@ async function main() {
   assert.equal(found.hits[0].id, id);
   assert.equal(found.hits[0].page, 2);
   assert.ok(found.hits[0].snippet.length > 0);
+
+  const legacyFound = index.search('uniqueword');
+  assert.equal(legacyFound.hits.length, 1);
+  assert.equal(legacyFound.hits[0].id, 'legacy-format-paper');
+  assert.equal(legacyFound.hits[0].page, 3, 'old `===== PAGE N =====` text must keep its page number');
 
   // -- review HTTP -----------------------------------------------------------
   const row = webServer.routes[0];
@@ -579,6 +691,49 @@ async function main() {
   // 写作端点已删除：留着会让人以为还能让模型代笔。
   res = await call(row, 'POST', base + '/review/outline', { topic: 'test', ids: [id] });
   assert.equal(res.json.error.code, 'not_found');
+
+  // -- Agent 工具：直接复用 service 的论文缓存与全文索引 ---------------------
+  {
+    const toolDefs = new Map();
+    const fakeTools = {
+      register(definition) {
+        toolDefs.set(definition.name, definition);
+        return () => {};
+      },
+    };
+    let getPapersCalls = 0;
+    let searchCalls = 0;
+    const toolService = {
+      ...service,
+      getPapers: () => { getPapersCalls += 1; return service.getPapers(); },
+      searchIndex: {
+        search: (query, options) => { searchCalls += 1; return service.searchIndex.search(query, options); },
+      },
+    };
+    const disposeTools = registerTools({ tools: fakeTools, service: toolService, logger: console });
+    assert.deepEqual([...toolDefs.keys()].sort(),
+      ['kb_paper_list', 'kb_paper_search', 'kb_paper_text']);
+
+    const list = await toolDefs.get('kb_paper_list').run({ query: 'test' });
+    assert.equal(list.total, 1);
+    assert.equal(getPapersCalls, 1, 'kb_paper_list must use the shared paper cache');
+
+    const text = await toolDefs.get('kb_paper_text').run({ id, pages: '2' });
+    assert.equal(text.pages.length, 1);
+    assert.equal(text.pages[0].page, 2);
+    assert.equal(getPapersCalls, 2, 'kb_paper_text must use the shared paper cache');
+
+    const hit = await toolDefs.get('kb_paper_search').run({ query: 'second page', limit: 5 });
+    assert.equal(searchCalls, 1, 'kb_paper_search must use the shared search index');
+    assert.equal(hit.hits[0].id, id);
+    assert.equal(hit.hits[0].page, 2);
+    assert.equal(hit.hits[0].title, 'A Test Paper');
+
+    const legacyHit = await toolDefs.get('kb_paper_search').run({ query: 'uniqueword' });
+    assert.equal(legacyHit.hits[0].page, 3, 'tool must surface old-marker page numbers too');
+    assert.equal((await toolDefs.get('kb_paper_search').run({ query: '  ' })).error, 'query 不能为空');
+    disposeTools();
+  }
 
   dispose();
 

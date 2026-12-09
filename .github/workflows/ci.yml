@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: build / verify / render-smoke / tests (Node 22)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # 这个仓库没有运行时依赖；npm run check 里的 build/verify/render-smoke/
+      # 测试全部用 Node 内置模块，所以不需要 npm install。
+      - name: npm run check
+        run: npm run check

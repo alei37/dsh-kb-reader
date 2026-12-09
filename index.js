@@ -10,6 +10,8 @@ import os from 'node:os';
 
 import { createState } from './lib/state.js';
 import { createAi } from './lib/ai.js';
+import { createPaperCache } from './lib/papers.js';
+import { createSearchIndex } from './lib/search.js';
 import { registerRoutes } from './lib/routes.js';
 import { registerTools } from './lib/tools.js';
 
@@ -67,12 +69,10 @@ export function apply(ctx, config = {}) {
   if (logger?.info) logger.info(`[${NAME}] kbPath=${kbPath} dataDir=${dataDir}`);
 
   const state = createState({ dataDir, logger });
-  const scanCache = {
-    current: null,
-    get() { return this.current; },
-    set(value) { this.current = value; },
-    clear() { this.current = null; state.flush?.(); },
-  };
+  // 论文清单与全文索引都挂在 service 上：HTTP 路由 / Agent 工具 / 以后的
+  // 其它入口共用同一份快照，避免每次调用都全盘扫库。
+  const paperCache = createPaperCache({ kbPath, state, logger });
+  const searchIndex = createSearchIndex({ kbPath, logger });
   const aiRef = { current: null };
   const ai = {
     available: () => Boolean(aiRef.current?.available?.()),
@@ -86,7 +86,16 @@ export function apply(ctx, config = {}) {
       return aiRef.current.guide(...args);
     },
   };
-  const service = { kbPath, dataDir, state, ai, scanCache };
+  const service = {
+    kbPath,
+    dataDir,
+    state,
+    ai,
+    paperCache,
+    searchIndex,
+    getPapers: () => paperCache.get(),
+    invalidatePapers: () => paperCache.invalidate(),
+  };
   const disposers = [];
 
   disposers.push(ctx.inject(['webServer'], (httpCtx) => {

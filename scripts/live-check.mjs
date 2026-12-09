@@ -128,6 +128,27 @@ out.thumb = {
   bytes: thumbBytes.length,
 };
 
+// PDF：流式 + Range/ETag。真库 PDF 才能验证 200/206/304 三段。
+const pdfUrl = base + '/papers/' + encodeURIComponent('1988-kaneshima-shear-wave-splitting-geothermal-area-japan') + '/pdf';
+const pdfFull = await fetch(pdfUrl, { headers: { 'x-lectero': '1' } });
+const pdfBytes = Buffer.from(await pdfFull.arrayBuffer());
+const pdfEtag = pdfFull.headers.get('etag');
+const pdfRangeRes = await fetch(pdfUrl, { headers: { 'x-lectero': '1', range: 'bytes=0-4' } });
+const pdfRangeBytes = Buffer.from(await pdfRangeRes.arrayBuffer());
+const pdfCachedRes = await fetch(pdfUrl, { headers: { 'x-lectero': '1', 'if-none-match': pdfEtag || '' } });
+out.pdf = {
+  status: pdfFull.status,
+  contentType: pdfFull.headers.get('content-type'),
+  acceptRanges: pdfFull.headers.get('accept-ranges'),
+  etag: Boolean(pdfEtag),
+  magic: pdfBytes.subarray(0, 4).toString('latin1'),
+  bytes: pdfBytes.length,
+  rangeStatus: pdfRangeRes.status,
+  rangeBytes: pdfRangeBytes.length,
+  rangeHeader: pdfRangeRes.headers.get('content-range'),
+  cachedStatus: pdfCachedRes.status,
+};
+
 const shelfPut = await call('POST', '/shelf', { paperId: '1991-silver-shear-wave-splitting-subcontinental-deformation' });
 const shelfGet = await call('GET', '/shelf');
 const shelfDel = await call('POST', '/shelf', { paperId: '1991-silver-shear-wave-splitting-subcontinental-deformation', starred: false });

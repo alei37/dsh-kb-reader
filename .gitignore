@@ -3,3 +3,5 @@ node_modules/
 *.log
 .DS_Store
 client.js.tmp.mjs
+# PDF.js chunk 的唯一权威文件是 vendor/client.pdf.js；包根的这份由 build 生成，不入库。
+client.pdf.js
