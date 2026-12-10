@@ -158,6 +158,20 @@ async function main() {
     );
   }
 
+  // 多进程共享 dataDir：另一个进程改过 state.json 后，本进程 flush 不能静默覆盖。
+  {
+    const sharedDir = path.join(tmp, 'shared-state');
+    const first = createState({ dataDir: sharedDir, logger: null });
+    first.markRead(id);
+    fs.appendFileSync(path.join(sharedDir, 'state.json'), '\n', 'utf8');
+    first.markRead('another-paper');
+    assert.equal(
+      fs.readdirSync(sharedDir).some((name) => name.startsWith('state.json.conflict-')),
+      true,
+      'flush must back up a state.json changed by another process before overwriting',
+    );
+  }
+
   const lru = createLruCache(2);
   lru.set('a', 1);
   lru.set('b', 2);
@@ -271,6 +285,20 @@ async function main() {
   assert.equal(res.json.data.page, 7);
   res = await call(webServer.routes[0], 'GET', `${base}/state`);
   assert.equal(res.json.data.progress[id].page, 7);
+
+  // scoped /state：客户端只查进度/写回时间戳/单篇译文时不应拖整个 state。
+  res = await call(webServer.routes[0], 'GET', `${base}/state?scope=progress`);
+  assert.equal(res.json.data.progress[id].page, 7);
+  assert.equal(res.json.data.read, undefined, 'scoped progress must not include full state');
+  res = await call(webServer.routes[0], 'GET', `${base}/state?scope=paperMtimes`);
+  assert.equal(res.json.data.paperMtimes[id], noteMtime);
+  assert.equal(res.json.data.read, undefined);
+  res = await call(webServer.routes[0], 'GET', `${base}/state?scope=translations&paperId=${encodeURIComponent(id)}`);
+  assert.equal(res.json.data.translations[id]['2'][0].result, '你好');
+  assert.equal(res.json.data.read, undefined);
+  res = await call(webServer.routes[0], 'GET', `${base}/state?scope=translations&paperId=nope`);
+  assert.equal(res.json.error.code, 'not_found');
+
   res = await call(webServer.routes[0], 'POST', `${base}/state`, { op: 'setPage', id, page: 0 });
   assert.equal(res.json.ok, false);
   assert.equal(res.json.error.code, 'invalid_request');

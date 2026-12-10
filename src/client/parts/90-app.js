@@ -34,7 +34,7 @@ function createKbrFace(ctx, t) {
     paperOutline: (id) => getJson(`${paperUrls(id)}/outline`).then((data) => (Array.isArray(data) ? data : (data?.outline || []))),
     loadGuide: (id) => post(`${API_BASE}/guide`, { id }),
     generateGuide: (id, force) => post(`${API_BASE}/guide`, { id, force: Boolean(force) }),
-    getTranslations: (id) => getJson(`${API_BASE}/state`).then((state) => {
+    getTranslations: (id) => getJson(`${API_BASE}/state?scope=translations&paperId=${encodeURIComponent(id)}`).then((state) => {
       if (!isRecord(state?.translations)) return [];
       const all = [];
       const byPage = state.translations[id];
@@ -63,7 +63,7 @@ function createKbrFace(ctx, t) {
         // 老 Host 没 setPage 时本地进度也要能同步给清单。
         .catch(() => { emit(Date.now()); return {}; });
     },
-    getProgress: () => getJson(`${API_BASE}/state`)
+    getProgress: () => getJson(`${API_BASE}/state?scope=progress`)
       .then((state) => (isRecord(state?.progress) ? state.progress : {}))
       .catch(() => ({}))
       .then((remote) => {
@@ -136,7 +136,7 @@ function createKbrFace(ctx, t) {
       .then((res) => { kbrBus.emit('annotations-changed', { id }); return res; }),
     deleteAnnotation: (id) => requestJson(API_BASE + '/annotations?id=' + encodeURIComponent(id), { method: 'DELETE' })
       .then((res) => { kbrBus.emit('annotations-changed', { id }); return res; }),
-    writeback: (id, page, note, text) => getJson(`${API_BASE}/state`).then((state) =>
+    writeback: (id, page, note, text) => getJson(`${API_BASE}/state?scope=paperMtimes`).then((state) =>
       post(`${API_BASE}/writeback`, {
         id, page, note, text,
         expectedMtime: state?.paperMtimes?.[id] ?? 0,

@@ -90,12 +90,17 @@ function acquirePdfDocument(id, onState) {
       if (pdfDocCache.get(id) === entry) pdfDocCache.delete(id);
     });
     pdfDocCache.set(id, entry);
+    // 新条目先记一次引用再 prune：否则 prune 看到 refs=0/lastUsed 未设，
+    // 会把这个刚注册的条目当最旧项 dispose 掉，下一行 get(id) 就是 undefined。
+    entry.refs = 1;
+    entry.lastUsed = Date.now();
     prunePdfCache();
+    record = entry;
+  } else {
+    record.refs += 1;
+    record.lastUsed = Date.now();
+    if (record.timer) { clearTimeout(record.timer); record.timer = null; }
   }
-  record = pdfDocCache.get(id);
-  record.refs += 1;
-  record.lastUsed = Date.now();
-  if (record.timer) { clearTimeout(record.timer); record.timer = null; }
   return record.promise.then((entry) => {
     let released = false;
     return {

@@ -563,6 +563,9 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const rootRef = kbrUseRef(null);
   const stageRef = kbrUseRef(null);
   const toastTimer = kbrUseRef(null);
+  // 同一标注的改色/评论/删除请求去重：连点两次 Save 或连点两个颜色时，
+  // 后一个请求可能先返回，旧响应把界面颜色改回去。
+  const annotInflightRef = kbrUseRef(new Set());
   const pageRef = kbrUseRef(page);
   pageRef.current = page;
   const resumedRef = kbrUseRef('');
@@ -1403,22 +1406,16 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     }
   };
 
-  const recolorAnnotation = (annotId, color) => {
-    Promise.resolve()
-      .then(() => faceRef.current?.updateAnnotation?.(annotId, { color }))
-      .then((saved) => setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item))))
-      .catch((err) => setError(err?.message || t('loadError')));
-  };
+  const recolorAnnotation = (annotId, color) => runAnnotMutation(annotId, () =>
+    faceRef.current?.updateAnnotation?.(annotId, { color }).then((saved) => {
+      setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
+    }));
 
-  const commentAnnotation = (annotId, note) => {
-    Promise.resolve()
-      .then(() => faceRef.current?.updateAnnotation?.(annotId, { note }))
-      .then((saved) => {
-        setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
-        notify(t('hlUpdated'));
-      })
-      .catch((err) => setError(err?.message || t('loadError')));
-  };
+  const commentAnnotation = (annotId, note) => runAnnotMutation(annotId, () =>
+    faceRef.current?.updateAnnotation?.(annotId, { note }).then((saved) => {
+      setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
+      notify(t('hlUpdated'));
+    }));
 
   const copyCitation = async (item) => {
     if (!item) return;
@@ -1462,7 +1459,18 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     setAnnotAnchor(at || null);
   }, []);
 
+  const runAnnotMutation = (annotId, runner) => {
+    if (!annotId || annotInflightRef.current.has(annotId)) return;
+    annotInflightRef.current.add(annotId);
+    Promise.resolve()
+      .then(runner)
+      .catch((err) => setError(err?.message || t('loadError')))
+      .finally(() => { annotInflightRef.current.delete(annotId); });
+  };
+
   const removeAnnotation = (annotId) => {
+    if (!annotId || annotInflightRef.current.has(annotId)) return;
+    annotInflightRef.current.add(annotId);
     Promise.resolve()
       .then(() => faceRef.current?.deleteAnnotation?.(annotId))
       .then(() => {
@@ -1471,7 +1479,8 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         setAnnotAnchor(null);
         notify(t('hlRemoved'));
       })
-      .catch((err) => setError(err?.message || t('loadError')));
+      .catch((err) => setError(err?.message || t('loadError')))
+      .finally(() => { annotInflightRef.current.delete(annotId); });
   };
 
   const pinCurrent = async (item) => {
@@ -1495,11 +1504,13 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         text,
         tags,
       });
-      await faceRef.current?.setRead?.(id, true);
+      // 笔记已经落盘，先关弹窗再补「标已读」：补丁失败不能把弹窗留着，
+      // 否则用户再点一次保存会生成重复笔记。
       setModal(false);
       clearSelection();
       notify(t('noteToast'));
       loadNotes();
+      Promise.resolve().then(() => faceRef.current?.setRead?.(id, true)).catch(() => {});
     } catch (err) {
       setError(err?.message || t('loadError'));
     } finally {
@@ -1512,10 +1523,10 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     setBusy(true);
     try {
       await faceRef.current?.writeback?.(id, selection.page, note, selection.text);
-      await faceRef.current?.setRead?.(id, true);
       setModal(false);
       clearSelection();
       notify(t('writebackToast'));
+      Promise.resolve().then(() => faceRef.current?.setRead?.(id, true)).catch(() => {});
     } catch (err) {
       setError(err?.code === 'note_changed' ? t('writebackConflict') : (err?.message || t('loadError')));
     } finally {

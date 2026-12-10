@@ -162,6 +162,17 @@ try {
     assert.equal(second.pngPath, first.pngPath, '缓存命中应返回同一个路径');
     assert.equal(second.bytes, first.bytes);
 
+    // ---- 源 PDF 更新后，旧缩略图必须失效重渲 ----
+    {
+      const now = new Date();
+      fs.utimesSync(samplePdf, now, now);
+      const refreshed = await thumb.render({ id: SAMPLE_ID, source: samplePdf }, 1);
+      assert.equal(refreshed.ok, true);
+      const outStat = fs.statSync(refreshed.pngPath);
+      const srcStat = fs.statSync(samplePdf);
+      assert.ok(outStat.mtimeMs >= srcStat.mtimeMs, '重渲后的缩略图不能比源 PDF 旧');
+    }
+
     // ---- 不同宽度不能复用第一次的缩略图缓存 ----
     {
       const wide = await thumb.render({ id: SAMPLE_ID, source: samplePdf }, 1, { width: 192 });

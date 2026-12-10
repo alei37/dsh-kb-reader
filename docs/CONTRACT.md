@@ -22,7 +22,7 @@
   - 文献库路径默认：环境变量 `LECTERO_LIB_PATH` → 旧变量 `KB_READER_KB` → `config.libPath` → `config.kbPath` → `~/dsh/knowledge_base`（存在时）→ `<homedir>/dsh/knowledge_base`。
   - `dataDir` 默认：`${DSH_HOME:-~/.dsh}/lectero`。若该目录不存在、而旧版 `${DSH_HOME:-~/.dsh}/kb-reader` 存在，则继续复用旧目录并打一条 info 日志（不自动搬移）。
 - 库只读：`kbPath/index.md`（仅统计，不解析）、`kbPath/**/notes/*.md`（递归找笔记）、`kbPath/_raw/text/<id>.txt`、`kbPath/_raw/figures/<id>/pNN.png`、笔记 frontmatter `source:` 指向的 PDF。
-- 插件数据只写 `dataDir/state.json`（升级自 `dsh-kb-reader` 时可能是旧的 `kb-reader/state.json`）。JSON 字段：read / guideCache / translations / highlights / notes / shelf / collections / collectionItems。旧文件缺 `collections`/`collectionItems` 时按空数组/空对象加载，下次写入自动补齐。
+- 插件数据只写 `dataDir/state.json`（升级自 `dsh-kb-reader` 时可能是旧的 `kb-reader/state.json`）。JSON 字段：read / guideCache / translations / highlights / notes / shelf / collections / collectionItems。旧文件缺 `collections`/`collectionItems` 时按空数组/空对象加载，下次写入自动补齐。加载到坏 JSON 时会先备份 `state.json.corrupt-<ts>` 再降级；检测到另一个 Host 进程改过 state.json 时，写入前备份 `state.json.conflict-<ts>`，不静默覆盖。
 
 ## 2. Host HTTP API
 
@@ -44,7 +44,7 @@
 | PATCH | `/annotations` | body `{id,color?,note?}` → 更新后的单条；不存在 404 |
 | DELETE | `/annotations?id=` | → `{id,deleted:true}`；不存在 404。标注只写 `state.json`，不碰库文件 |
 | GET | `/papers/:id/find?q=&limit=` | 整篇检索：body `{query,total,hits:[{page,count,snippet}]}`。`total` = 命中**页数**（不是命中次数）；`hits` 按页码升序，`limit`（1–500，默认 100）只截 hits、total 仍是全量。中文按子串、纯 ASCII 按整词（连字符不算词字符，故 `shear wave splitting` 能命中 `Shear-wave Splitting`）；某词整篇无整词命中时该词单独退子串；正文与查询都做 NFKC + 压平空白。该文没有可按页切分的文本时返回 `{query,total:0,hits:[],noText:true}`（不是「没搜到」） |
-| GET | `/papers/:id/thumb?page=N&width=W` | 二进制 `image/png`：页面缩略图。`width` 夹 48–320，默认 96（dpi = clamp(round(width/(612/72)),10,72)）。Host 用 `mutool draw` 渲小图并落盘缓存到 `<dataDir>/thumbs/<id>/pNN.png`（冷启 14–37ms，命中缓存 0.6ms）。渲染前用 `mutool pages` 探真实页数（`mutool draw` 遇越界页码会 exit 0 并渲出末页，只看退出码会把 page=9999 当成功）。没有 PDF / PDF 坏 / 页码越界 → 404 `not_found`（带 reason），不抛错 |
+| GET | `/papers/:id/thumb?page=N&width=W` | 二进制 `image/png`：页面缩略图。`width` 夹 48–320，默认 96（dpi = clamp(round(width/(612/72)),10,72)）。Host 用 `mutool draw` 渲小图并落盘缓存到 `<dataDir>/thumbs/<id>/pNN.png`；非默认 dpi 单独存为 `pNN-w<dpi>dpi.png`，避免先请求 48px 后 320px 永远拿到小图。缓存文件比源 PDF 旧时会自动重渲（冷启 14–37ms，命中缓存 0.6ms）。渲染前用 `mutool pages` 探真实页数（`mutool draw` 遇越界页码会 exit 0 并渲出末页，只看退出码会把 page=9999 当成功）。没有 PDF / PDF 坏 / 页码越界 → 404 `not_found`（带 reason），不抛错 |
 | GET | `/shelf` | `{total,shelf:[{paperId,label,addedAt}]}`：核心参考架（星标）。写综述时要分清「必须引的核心」和「读过了但用不上」，矩阵里的选区是临时的（刷新就没），所以核心参考单独存一份 |
 | POST | `/shelf` | body `{paperId,label?,starred?}` → `{paperId,starred,label}`。`starred:false` 表示取消；不传即「加上」（语义是开关）。论文不存在 404 |
 | DELETE | `/shelf?paperId=` | → `{paperId,deleted:true}`；不在架上 404 |
@@ -69,9 +69,9 @@
 | POST | `/notes` | body `{paperId,page,text,quote?,bbox?,tags?,id?}` → 单条笔记。`text` 与 `quote` 同时为空则 400 `invalid_request`；论文不存在 404。`id` 缺省生成 `n-<ts36>-<rand5>`。`text` 截 4000 字、`quote` 截 1200 字、`tags` 最多 12 个各 40 字 |
 | PATCH | `/notes` | body `{id,text?,tags?}` → 更新后的单条；不存在 404 `not_found`。只允许改 `text` 与 `tags`——引文与页码是锚，改了笔记就指向不到原文了 |
 | DELETE | `/notes?id=` | → `{id,deleted:true}`；不存在 404 |
-| GET | `/state` | `{read:string[],guideCache:{},translations:{},highlights:[],progress:{[id]:{page,at}},notes:[...],shelf:[{paperId,label,addedAt}],collections:[...],collectionItems:{[collectionId]:string[]},paperMtimes:{[id]:mtimeMs}}` |
+| GET | `/state` | `{read:string[],guideCache:{},translations:{},highlights:[],progress:{[id]:{page,at}},notes:[...],shelf:[{paperId,label,addedAt}],collections:[...],collectionItems:{[collectionId]:string[]},paperMtimes:{[id]:mtimeMs}}`。可选 `?scope=progress\|paperMtimes\|translations&paperId=` 只取一个子集（客户端查进度/写回时间戳/单篇译文时用，避免拖整份 state；不带 scope 兼容旧客户端） |
 | POST | `/state` | body `{op, ...}`：`markRead`/`unmarkRead` `{id}`；`addTranslation` `{id,page,item:{text,result,at?}}`；`addHighlight` `{id,page,item:{text,bbox,at?}}`；`clearGuide` `{id}`；`setPage` `{id,page}` → `{id,page,at}`（页码必须是 ≥1 的整数，否则 400 `invalid_page`） |
-| POST | `/writeback` | body `{id,page,text,note,expectedMtime}` → `{mtime,snippet}`；重读笔记文件，`mtimeMs` 与 expectedMtime 不符则 409 `note_changed`（不覆盖）；仅追加 `## AI 助读摘录` 小节（无该小节则创建），每条格式 `- [pN] {note}（原文：{text 截 80 字}）`；含数字时在响应里带 `verifyHint:true` 提示回渲染页核对；**不改 frontmatter、不改核对表** |
+| POST | `/writeback` | body `{id,page,text,note,expectedMtime}` → `{mtime,snippet}`；`note` 最多 4000 字符（超长 400 `invalid_request`）；重读笔记文件，`mtimeMs` 与 expectedMtime 不符则 409 `note_changed`（不覆盖）；仅追加 `## AI 助读摘录` 小节（无该小节则创建），每条格式 `- [pN] {note}（原文：{text 截 80 字}）`；含数字时在响应里带 `verifyHint:true` 提示回渲染页核对；**不改 frontmatter、不改核对表** |
 
 错误码：`invalid_request`(400)、`not_found`(404)、`note_changed`(409)、`limit_exceeded`(413)、`ai_unavailable`(503)、`ai_failed`(502)、`internal`(500)。
 
@@ -84,9 +84,9 @@
 ## 3. Host Agent 工具（最小集）
 
 注册到 `ctx.tools`（若可用）：
-- `kb_paper_list({query?,limit?})` → 论文清单（title/id/year）
-- `kb_paper_text({id,pages?})` → 指定页文本（带 `[pN]` 前缀，方便 AI 回答时引用）
-- `kb_paper_search({query,limit?})` → 在 `_raw/text` 中全文检索，返回 `{id,page,snippet}`
+- `kb_paper_list({query?,limit?})` → 论文清单（title/id/year），`limit` 夹 1–100
+- `kb_paper_text({id,pages?})` → 指定页文本（带 `[pN]` 前缀，方便 AI 回答时引用）；`pages` 非法时返回 `{error}`；单次最多返回 120 页 / 12 万字符，截断时带 `truncated:true`
+- `kb_paper_search({query,limit?})` → 在 `_raw/text` 中全文检索，返回 `{id,page,snippet}`，`limit` 夹 1–50
 
 工具只调用同一 service，不重复实现解析。
 
@@ -145,7 +145,7 @@
 ## 6. 验证
 
 - `node scripts/build-client.mjs` 生成 `client.js` 并通过 `node --check`。
-- `node scripts/test-host.mjs`：用 mock ctx 验证 `/health`、`/papers`、`/papers/:id`、`/papers/:id/words?page=1`（含页面框宽高回归）、`/state` POST（含 `setPage` 往返与非法页码）、`/writeback` 冲突检测、以及 `parseFrontmatter` 的引号内逗号回归（用临时目录复制一份小笔记，绝不写真实库）。
+- `node scripts/test-host.mjs`：用 mock ctx 验证 `/health`、`/papers`、`/papers/:id`、`/papers/:id/words?page=1`（含页面框宽高回归）、`/state` POST（含 `setPage` 往返、非法页码与 scoped `/state`）、`/writeback` 冲突检测与长度上限、坏 state 备份 / 多进程冲突备份、畸形 URL 编码、以及 `parseFrontmatter` 的引号内逗号回归（用临时目录复制一份小笔记，绝不写真实库）。
 - `node scripts/verify-client.mjs`：静态校验注入列表、tab/body/title 注册、locale 字典与 internals。
 - `node scripts/render-smoke.mjs`：用 `scripts/lib/min-react.mjs` 在 vm 里真渲染 client.js，断言清单/阅读/查找/续读/划词记笔记/标注选色/目录弹层/连续滚动/摘录栏筛选等交互路径。
 - `node scripts/preview.mjs`：把各状态渲染成静态页并用 headless Chrome 截图到 `.preview/`，用于视觉回归（不改代码，只看）。
@@ -153,6 +153,6 @@
 - `node scripts/test-ai-parse.mjs`：截断 JSON 的救回路径。真实模型写长 JSON 必然撞 `maxTokens`，这段不测就等于「带读卡片永远是空的」。
 - `node scripts/live-check.mjs`：用 `apply()` 装同一份 `registerRoutes`（webServer 用最小替身），对真实库跑全部端点，验证 BM25 检索、四种导出格式、雪球、笔记增改删往返，以及写作端点确实已删除（404）。
 - `node scripts/test-find.mjs`：整篇检索的匹配语义（中文子串 / 英文整词 / 多词 AND / 单词退子串 / NFKC / limit 与 total 的关系）。
-- `node scripts/test-thumbs.mjs`：缩略图渲染（合法 paperId、无 PDF、坏 PDF、页码越界、缓存命中、并发去重）。
+- `node scripts/test-thumbs.mjs`：缩略图渲染（合法 paperId、无 PDF、坏 PDF、页码越界、缓存命中、不同宽度独立缓存、源 PDF 更新后失效、并发去重）。
 - `node scripts/ai-probe.mjs`：用真实模型（默认本地 xps-qwen4 的 OpenAI 兼容端点）跑 guide / translate，人工看输出质量。`LLM_BASE`/`LLM_KEY`/`LLM_MODEL` 可覆盖。
 - `npm run check`：上面 build / verify / render-smoke / test 四步串起来跑。

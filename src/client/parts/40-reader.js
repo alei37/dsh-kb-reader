@@ -341,6 +341,7 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
   const [imgSize, setImgSize] = kbrUseState(null);
   const stageRef = kbrUseRef(null);
   const toastTimer = kbrUseRef(null);
+  const annotInflightRef = kbrUseRef(new Set());
   // detail 到位后 stage 才挂载，用它的出现作为重新测量的信号。
   const stageWidth = useElementWidth(stageRef, detail ? 1 : 0);
 
@@ -714,22 +715,25 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
     }
   };
 
-  const recolorAnnotation = (annotId, color) => {
+  const runAnnotMutation = (annotId, runner) => {
+    if (!annotId || annotInflightRef.current.has(annotId)) return;
+    annotInflightRef.current.add(annotId);
     Promise.resolve()
-      .then(() => face.updateAnnotation(annotId, { color }))
-      .then((saved) => setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item))))
-      .catch((err) => setError(err.message || t('loadError')));
+      .then(runner)
+      .catch((err) => setError(err.message || t('loadError')))
+      .finally(() => { annotInflightRef.current.delete(annotId); });
   };
 
-  const commentAnnotation = (annotId, note) => {
-    Promise.resolve()
-      .then(() => face.updateAnnotation(annotId, { note }))
-      .then((saved) => {
-        setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
-        notify(t('hlUpdated'));
-      })
-      .catch((err) => setError(err.message || t('loadError')));
-  };
+  const recolorAnnotation = (annotId, color) => runAnnotMutation(annotId, () =>
+    face.updateAnnotation(annotId, { color }).then((saved) => {
+      setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
+    }));
+
+  const commentAnnotation = (annotId, note) => runAnnotMutation(annotId, () =>
+    face.updateAnnotation(annotId, { note }).then((saved) => {
+      setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
+      notify(t('hlUpdated'));
+    }));
 
   // 复制引用：读到一句要引的话，直接得到「作者, 年, pN」。
   // 写综述时真正需要的是这个，而不是把原文再抄一遍。
@@ -777,13 +781,16 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
   };
 
   const removeAnnotation = (annotId) => {
+    if (!annotId || annotInflightRef.current.has(annotId)) return;
+    annotInflightRef.current.add(annotId);
     Promise.resolve()
       .then(() => face.deleteAnnotation(annotId))
       .then(() => {
         setAnnotations((prev) => prev.filter((item) => item.id !== annotId));
         notify(t('hlRemoved'));
       })
-      .catch((err) => setError(err.message || t('loadError')));
+      .catch((err) => setError(err.message || t('loadError')))
+      .finally(() => { annotInflightRef.current.delete(annotId); });
   };
 
   const pinCurrent = async (item) => {
@@ -808,11 +815,11 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
         text,
         tags,
       });
-      await face.setRead(id, true);
       setModal(false);
       clearSelection();
       notify(t('noteToast'));
       loadNotes();
+      Promise.resolve().then(() => face.setRead(id, true)).catch(() => {});
     } catch (err) {
       setError(err.message || t('loadError'));
     } finally {
@@ -825,10 +832,10 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
     setBusy(true);
     try {
       await face.writeback(id, selection.page, note, selection.text);
-      await face.setRead(id, true);
       setModal(false);
       clearSelection();
       notify(t('writebackToast'));
+      Promise.resolve().then(() => face.setRead(id, true)).catch(() => {});
     } catch (err) {
       setError(err.code === 'note_changed' ? t('writebackConflict') : (err.message || t('loadError')));
     } finally {

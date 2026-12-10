@@ -5619,6 +5619,7 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
   const [imgSize, setImgSize] = kbrUseState(null);
   const stageRef = kbrUseRef(null);
   const toastTimer = kbrUseRef(null);
+  const annotInflightRef = kbrUseRef(new Set());
   // detail 到位后 stage 才挂载，用它的出现作为重新测量的信号。
   const stageWidth = useElementWidth(stageRef, detail ? 1 : 0);
 
@@ -5992,22 +5993,25 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
     }
   };
 
-  const recolorAnnotation = (annotId, color) => {
+  const runAnnotMutation = (annotId, runner) => {
+    if (!annotId || annotInflightRef.current.has(annotId)) return;
+    annotInflightRef.current.add(annotId);
     Promise.resolve()
-      .then(() => face.updateAnnotation(annotId, { color }))
-      .then((saved) => setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item))))
-      .catch((err) => setError(err.message || t('loadError')));
+      .then(runner)
+      .catch((err) => setError(err.message || t('loadError')))
+      .finally(() => { annotInflightRef.current.delete(annotId); });
   };
 
-  const commentAnnotation = (annotId, note) => {
-    Promise.resolve()
-      .then(() => face.updateAnnotation(annotId, { note }))
-      .then((saved) => {
-        setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
-        notify(t('hlUpdated'));
-      })
-      .catch((err) => setError(err.message || t('loadError')));
-  };
+  const recolorAnnotation = (annotId, color) => runAnnotMutation(annotId, () =>
+    face.updateAnnotation(annotId, { color }).then((saved) => {
+      setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
+    }));
+
+  const commentAnnotation = (annotId, note) => runAnnotMutation(annotId, () =>
+    face.updateAnnotation(annotId, { note }).then((saved) => {
+      setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
+      notify(t('hlUpdated'));
+    }));
 
   // 复制引用：读到一句要引的话，直接得到「作者, 年, pN」。
   // 写综述时真正需要的是这个，而不是把原文再抄一遍。
@@ -6055,13 +6059,16 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
   };
 
   const removeAnnotation = (annotId) => {
+    if (!annotId || annotInflightRef.current.has(annotId)) return;
+    annotInflightRef.current.add(annotId);
     Promise.resolve()
       .then(() => face.deleteAnnotation(annotId))
       .then(() => {
         setAnnotations((prev) => prev.filter((item) => item.id !== annotId));
         notify(t('hlRemoved'));
       })
-      .catch((err) => setError(err.message || t('loadError')));
+      .catch((err) => setError(err.message || t('loadError')))
+      .finally(() => { annotInflightRef.current.delete(annotId); });
   };
 
   const pinCurrent = async (item) => {
@@ -6086,11 +6093,11 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
         text,
         tags,
       });
-      await face.setRead(id, true);
       setModal(false);
       clearSelection();
       notify(t('noteToast'));
       loadNotes();
+      Promise.resolve().then(() => face.setRead(id, true)).catch(() => {});
     } catch (err) {
       setError(err.message || t('loadError'));
     } finally {
@@ -6103,10 +6110,10 @@ function LegacyReaderPanel({ t, id, initialPage, face, fallbackNote }) {
     setBusy(true);
     try {
       await face.writeback(id, selection.page, note, selection.text);
-      await face.setRead(id, true);
       setModal(false);
       clearSelection();
       notify(t('writebackToast'));
+      Promise.resolve().then(() => face.setRead(id, true)).catch(() => {});
     } catch (err) {
       setError(err.code === 'note_changed' ? t('writebackConflict') : (err.message || t('loadError')));
     } finally {
@@ -6504,12 +6511,17 @@ function acquirePdfDocument(id, onState) {
       if (pdfDocCache.get(id) === entry) pdfDocCache.delete(id);
     });
     pdfDocCache.set(id, entry);
+    // 新条目先记一次引用再 prune：否则 prune 看到 refs=0/lastUsed 未设，
+    // 会把这个刚注册的条目当最旧项 dispose 掉，下一行 get(id) 就是 undefined。
+    entry.refs = 1;
+    entry.lastUsed = Date.now();
     prunePdfCache();
+    record = entry;
+  } else {
+    record.refs += 1;
+    record.lastUsed = Date.now();
+    if (record.timer) { clearTimeout(record.timer); record.timer = null; }
   }
-  record = pdfDocCache.get(id);
-  record.refs += 1;
-  record.lastUsed = Date.now();
-  if (record.timer) { clearTimeout(record.timer); record.timer = null; }
   return record.promise.then((entry) => {
     let released = false;
     return {
@@ -7252,10 +7264,28 @@ function PdfPageViewInner(props) {
   }, [visible]);
 
   // 页面对象加载后 scale/rotation 变化只更新 viewport，不再 getPage。
+  // 若尺寸完全没变就复用旧对象：否则每次加载页都会多一个相同值的 viewport，
+  // 使 canvas/text/link 三个 effect 各清理重跑一次（整页渲染两遍）。
   kbrUseEffect(() => {
     if (!pageObj) return;
     try {
-      setPageViewport(pageObj.getViewport({ scale, rotation: totalPageRotation(pageObj, rotation) }));
+      const next = pageObj.getViewport({ scale, rotation: totalPageRotation(pageObj, rotation) });
+      setPageViewport((prev) => {
+        if (!prev) return next;
+        const sameBox = Array.isArray(prev.viewBox) && Array.isArray(next.viewBox)
+          && prev.viewBox.length === next.viewBox.length
+          && prev.viewBox.every((value, index) => value === next.viewBox[index]);
+        return prev.width === next.width
+          && prev.height === next.height
+          && prev.scale === next.scale
+          && prev.rotation === next.rotation
+          && prev.offsetX === next.offsetX
+          && prev.offsetY === next.offsetY
+          && prev.userUnit === next.userUnit
+          && sameBox
+          ? prev
+          : next;
+      });
     } catch { /* ignore */ }
   }, [pageObj, scale, rotation]);
 
@@ -7348,6 +7378,14 @@ function PdfPageViewInner(props) {
     }).catch(() => {});
     return () => { alive = false; };
   }, [doc, pageNo, pageObj, viewport, lib, visible]);
+
+  // 页离开可视窗口后释放该页的 operator list/objs。PDFPageProxy 会一直缓存
+  // render 产生的操作符列表；长文档连续滚动时如果不 cleanup，内存会随翻过的
+  // 页数单调增长。放在所有渲染 effect 之后，确保先 cancel 再 cleanup。
+  kbrUseEffect(() => {
+    if (!pageObj || !visible) return undefined;
+    return () => { try { pageObj.cleanup(); } catch { /* ignore */ } };
+  }, [pageObj, visible]);
 
   const normalizeQuote = (value) => String(value || '')
     .replace(/\u00a0/g, ' ')
@@ -8126,6 +8164,9 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const rootRef = kbrUseRef(null);
   const stageRef = kbrUseRef(null);
   const toastTimer = kbrUseRef(null);
+  // 同一标注的改色/评论/删除请求去重：连点两次 Save 或连点两个颜色时，
+  // 后一个请求可能先返回，旧响应把界面颜色改回去。
+  const annotInflightRef = kbrUseRef(new Set());
   const pageRef = kbrUseRef(page);
   pageRef.current = page;
   const resumedRef = kbrUseRef('');
@@ -8966,22 +9007,16 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     }
   };
 
-  const recolorAnnotation = (annotId, color) => {
-    Promise.resolve()
-      .then(() => faceRef.current?.updateAnnotation?.(annotId, { color }))
-      .then((saved) => setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item))))
-      .catch((err) => setError(err?.message || t('loadError')));
-  };
+  const recolorAnnotation = (annotId, color) => runAnnotMutation(annotId, () =>
+    faceRef.current?.updateAnnotation?.(annotId, { color }).then((saved) => {
+      setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
+    }));
 
-  const commentAnnotation = (annotId, note) => {
-    Promise.resolve()
-      .then(() => faceRef.current?.updateAnnotation?.(annotId, { note }))
-      .then((saved) => {
-        setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
-        notify(t('hlUpdated'));
-      })
-      .catch((err) => setError(err?.message || t('loadError')));
-  };
+  const commentAnnotation = (annotId, note) => runAnnotMutation(annotId, () =>
+    faceRef.current?.updateAnnotation?.(annotId, { note }).then((saved) => {
+      setAnnotations((prev) => prev.map((item) => (item.id === annotId ? { ...item, ...saved } : item)));
+      notify(t('hlUpdated'));
+    }));
 
   const copyCitation = async (item) => {
     if (!item) return;
@@ -9025,7 +9060,18 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     setAnnotAnchor(at || null);
   }, []);
 
+  const runAnnotMutation = (annotId, runner) => {
+    if (!annotId || annotInflightRef.current.has(annotId)) return;
+    annotInflightRef.current.add(annotId);
+    Promise.resolve()
+      .then(runner)
+      .catch((err) => setError(err?.message || t('loadError')))
+      .finally(() => { annotInflightRef.current.delete(annotId); });
+  };
+
   const removeAnnotation = (annotId) => {
+    if (!annotId || annotInflightRef.current.has(annotId)) return;
+    annotInflightRef.current.add(annotId);
     Promise.resolve()
       .then(() => faceRef.current?.deleteAnnotation?.(annotId))
       .then(() => {
@@ -9034,7 +9080,8 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         setAnnotAnchor(null);
         notify(t('hlRemoved'));
       })
-      .catch((err) => setError(err?.message || t('loadError')));
+      .catch((err) => setError(err?.message || t('loadError')))
+      .finally(() => { annotInflightRef.current.delete(annotId); });
   };
 
   const pinCurrent = async (item) => {
@@ -9058,11 +9105,13 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         text,
         tags,
       });
-      await faceRef.current?.setRead?.(id, true);
+      // 笔记已经落盘，先关弹窗再补「标已读」：补丁失败不能把弹窗留着，
+      // 否则用户再点一次保存会生成重复笔记。
       setModal(false);
       clearSelection();
       notify(t('noteToast'));
       loadNotes();
+      Promise.resolve().then(() => faceRef.current?.setRead?.(id, true)).catch(() => {});
     } catch (err) {
       setError(err?.message || t('loadError'));
     } finally {
@@ -9075,10 +9124,10 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     setBusy(true);
     try {
       await faceRef.current?.writeback?.(id, selection.page, note, selection.text);
-      await faceRef.current?.setRead?.(id, true);
       setModal(false);
       clearSelection();
       notify(t('writebackToast'));
+      Promise.resolve().then(() => faceRef.current?.setRead?.(id, true)).catch(() => {});
     } catch (err) {
       setError(err?.code === 'note_changed' ? t('writebackConflict') : (err?.message || t('loadError')));
     } finally {
@@ -9767,7 +9816,7 @@ function createKbrFace(ctx, t) {
     paperOutline: (id) => getJson(`${paperUrls(id)}/outline`).then((data) => (Array.isArray(data) ? data : (data?.outline || []))),
     loadGuide: (id) => post(`${API_BASE}/guide`, { id }),
     generateGuide: (id, force) => post(`${API_BASE}/guide`, { id, force: Boolean(force) }),
-    getTranslations: (id) => getJson(`${API_BASE}/state`).then((state) => {
+    getTranslations: (id) => getJson(`${API_BASE}/state?scope=translations&paperId=${encodeURIComponent(id)}`).then((state) => {
       if (!isRecord(state?.translations)) return [];
       const all = [];
       const byPage = state.translations[id];
@@ -9796,7 +9845,7 @@ function createKbrFace(ctx, t) {
         // 老 Host 没 setPage 时本地进度也要能同步给清单。
         .catch(() => { emit(Date.now()); return {}; });
     },
-    getProgress: () => getJson(`${API_BASE}/state`)
+    getProgress: () => getJson(`${API_BASE}/state?scope=progress`)
       .then((state) => (isRecord(state?.progress) ? state.progress : {}))
       .catch(() => ({}))
       .then((remote) => {
@@ -9869,7 +9918,7 @@ function createKbrFace(ctx, t) {
       .then((res) => { kbrBus.emit('annotations-changed', { id }); return res; }),
     deleteAnnotation: (id) => requestJson(API_BASE + '/annotations?id=' + encodeURIComponent(id), { method: 'DELETE' })
       .then((res) => { kbrBus.emit('annotations-changed', { id }); return res; }),
-    writeback: (id, page, note, text) => getJson(`${API_BASE}/state`).then((state) =>
+    writeback: (id, page, note, text) => getJson(`${API_BASE}/state?scope=paperMtimes`).then((state) =>
       post(`${API_BASE}/writeback`, {
         id, page, note, text,
         expectedMtime: state?.paperMtimes?.[id] ?? 0,

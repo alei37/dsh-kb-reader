@@ -160,10 +160,28 @@ function PdfPageViewInner(props) {
   }, [visible]);
 
   // 页面对象加载后 scale/rotation 变化只更新 viewport，不再 getPage。
+  // 若尺寸完全没变就复用旧对象：否则每次加载页都会多一个相同值的 viewport，
+  // 使 canvas/text/link 三个 effect 各清理重跑一次（整页渲染两遍）。
   kbrUseEffect(() => {
     if (!pageObj) return;
     try {
-      setPageViewport(pageObj.getViewport({ scale, rotation: totalPageRotation(pageObj, rotation) }));
+      const next = pageObj.getViewport({ scale, rotation: totalPageRotation(pageObj, rotation) });
+      setPageViewport((prev) => {
+        if (!prev) return next;
+        const sameBox = Array.isArray(prev.viewBox) && Array.isArray(next.viewBox)
+          && prev.viewBox.length === next.viewBox.length
+          && prev.viewBox.every((value, index) => value === next.viewBox[index]);
+        return prev.width === next.width
+          && prev.height === next.height
+          && prev.scale === next.scale
+          && prev.rotation === next.rotation
+          && prev.offsetX === next.offsetX
+          && prev.offsetY === next.offsetY
+          && prev.userUnit === next.userUnit
+          && sameBox
+          ? prev
+          : next;
+      });
     } catch { /* ignore */ }
   }, [pageObj, scale, rotation]);
 
@@ -256,6 +274,14 @@ function PdfPageViewInner(props) {
     }).catch(() => {});
     return () => { alive = false; };
   }, [doc, pageNo, pageObj, viewport, lib, visible]);
+
+  // 页离开可视窗口后释放该页的 operator list/objs。PDFPageProxy 会一直缓存
+  // render 产生的操作符列表；长文档连续滚动时如果不 cleanup，内存会随翻过的
+  // 页数单调增长。放在所有渲染 effect 之后，确保先 cancel 再 cleanup。
+  kbrUseEffect(() => {
+    if (!pageObj || !visible) return undefined;
+    return () => { try { pageObj.cleanup(); } catch { /* ignore */ } };
+  }, [pageObj, visible]);
 
   const normalizeQuote = (value) => String(value || '')
     .replace(/\u00a0/g, ' ')

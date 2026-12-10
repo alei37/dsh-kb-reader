@@ -81,7 +81,8 @@ function createZoteroFixture() {
         (4, 3, 'PDFAAAA1', 0),
         (5, 4, 'ANN00001', 0),
         (6, 4, 'ANN00002', 0),
-        (7, 5, 'NOTE0001', 0);
+        (7, 5, 'NOTE0001', 0),
+        (9, 1, '../EVIL', 0);
       INSERT INTO deletedItems VALUES (3, '2024-01-01');
       INSERT INTO fields VALUES
         (1, 'title'), (2, 'date'), (3, 'abstractNote'), (4, 'DOI'), (5, 'publicationTitle'), (6, 'bookTitle');
@@ -229,7 +230,7 @@ async function main() {
   const scan = await scanZotero(zoteroDir);
   assert.equal(scan.found, true);
   assert.equal(scan.zoteroDir, path.resolve(zoteroDir));
-  assert.equal(scan.stats.papers, 2, 'recycle-bin item must not be counted as a paper');
+  assert.equal(scan.stats.papers, 2, 'recycle-bin item and path-traversal key must not be counted as papers');
   assert.equal(scan.stats.withPdf, 1);
   assert.equal(scan.stats.collections, 2);
   assert.equal(scan.stats.annotations, 2);
