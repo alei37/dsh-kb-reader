@@ -204,7 +204,11 @@ function TranslationDrawer({ t, open, onToggle, items, current, onPin, onClearCu
               h(KbrIconButton, { icon: 'close', label: t('closeDrawer'), onClick: onClearCurrent })),
             h('div', { className: 'kbr-result-text' }, current.text),
             h('div', { className: 'kbr-result-actions' },
-              h(KbrButton, { size: 'sm', icon: 'copy', onClick: () => navigator.clipboard?.writeText(current.text) }, t('copy')),
+              h(KbrButton, {
+                size: 'sm',
+                icon: 'copy',
+                onClick: () => { copyToClipboard(current.text).catch(() => { /* 无权限时静默失败 */ }); },
+              }, t('copy')),
               current.pin
                 ? h(KbrButton, { size: 'sm', variant: 'primary', icon: 'plus', onClick: () => onPin(current) }, t('addTranslation'))
                 : null))

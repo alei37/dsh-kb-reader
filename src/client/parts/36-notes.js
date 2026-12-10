@@ -33,6 +33,12 @@ function RvNotes({ t, face, onOpen }) {
 
   kbrUseEffect(() => { load(); }, [load]);
 
+  // 阅读器/清单里的写操作会广播；面板常驻（WorkspacePanel 不卸载），
+  // 没有这条订阅就要等切走再切回来才能看到新标注/笔记。
+  kbrUseEffect(() => kbrBus.on((kind) => {
+    if (kind === 'notes-changed' || kind === 'annotations-changed') load();
+  }), [load]);
+
   const remove = (id) => {
     Promise.resolve()
       .then(() => face.deleteNote(id))

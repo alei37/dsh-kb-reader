@@ -98,7 +98,10 @@ function RvSearch({ t, face, onOpen, onPick, picked }) {
           tabIndex: 0,
           title: hit.title,
           onClick: () => onOpen(hit.id, hit.page),
-          onKeyDown: (event) => { if (event.key === 'Enter') onOpen(hit.id, hit.page); },
+          onKeyDown: (event) => {
+            if (event.target !== event.currentTarget) return; // 行内「选入」按钮优先
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(hit.id, hit.page); }
+          },
         },
           h('div', { className: 'kbr-rv-hit-top' },
             h('span', { className: 'kbr-rv-hit-page' }, 'p' + hit.page),
@@ -159,10 +162,14 @@ function RvMatrix({ t, face, columns, onColumns, picked, onPick, onOpen }) {
     Promise.resolve()
       // 导出要全量：不传 limit 就是不截断，否则只会导出当前这一页。
       .then(() => face.reviewMatrix({ columns, format: nextFormat, ids }))
-      .then((data) => {
+      .then(async (data) => {
         const text = String((data && data.text) || '');
-        try { navigator.clipboard?.writeText(text); } catch { /* 剪贴板被拒：仍然展示 */ }
-        setExported(nextFormat);
+        try {
+          await copyToClipboard(text);
+          setExported(nextFormat);
+        } catch {
+          setError(t('rvCopyFail'));
+        }
       })
       .catch((err) => setError(err.message || t('loadError')))
       .finally(() => setBusy(false));

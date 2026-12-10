@@ -2127,7 +2127,11 @@ function envelopeData(body) {
   if (body.ok === false) {
     const error = body.error;
     const message = typeof error === 'string' ? error : error?.message;
-    throw new Error(message || '请求失败');
+    const err = new Error(message || '请求失败');
+    // 保留 Host 的错误码（not_found / import_running / ai_unavailable…），
+    // 调用方靠它分支；以前只有 postJson 带 code，GET 错误全成了裸 Error。
+    if (error && typeof error === 'object') err.code = error.code;
+    throw err;
   }
   return body.data;
 }
@@ -2135,9 +2139,15 @@ function envelopeData(body) {
 async function getJson(url) {
   const response = await fetch(url, { cache: 'no-store' });
   const body = await response.json().catch(() => undefined);
-  const data = envelopeData(body);
-  if (!response.ok) throw new Error(body?.error?.message || `HTTP ${response.status}`);
-  return data;
+  // 先判状态码再解信封：非 2xx 的 {ok:false,error} 不能走 envelopeData 的
+  // 通用异常路径，否则错误码会丢，UI 也没法按 not_found 等分支。
+  if (!response.ok) {
+    const error = body?.error;
+    const err = new Error((typeof error === 'string' ? error : error?.message) || `HTTP ${response.status}`);
+    if (error && typeof error === 'object') err.code = error.code;
+    throw err;
+  }
+  return envelopeData(body);
 }
 
 async function postJson(url, payload) {
@@ -2158,6 +2168,16 @@ async function postJson(url, payload) {
 // PATCH / DELETE 也要走同一个信封解析，所以从 postJson 里把请求体抽出来。
 // 写方法一律带 JSON content-type：Host 侧的 CSRF 闸门要求写接口必须是
 // application/json，DELETE 虽然没 body 也一样要带，否则直接 415。
+/** 复制文本：统一返回 Promise，调用方必须 await/catch（writeText 是异步的）。 */
+async function copyToClipboard(text) {
+  const value = String(text == null ? '' : text);
+  if (typeof navigator === 'undefined' || !navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+    throw new Error('clipboard unavailable');
+  }
+  await navigator.clipboard.writeText(value);
+  return true;
+}
+
 async function requestJson(url, options) {
   const opts = options || {};
   const method = opts.method || 'GET';

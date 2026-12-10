@@ -804,7 +804,9 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
       alive = false;
       if (typeof release === 'function') release();
     };
-  }, [id, detail]);
+  // 只依赖 id 和 hasPdf：detail 的 read 字段会随「标记已读」被换成新对象，
+  // 如果这里盯 detail 本身，每次已读切换都会释放并重开 PDF，滚动位置被重置。
+  }, [id, detail?.paper?.hasPdf]);
 
   // 续读：首次进入没有显式页码时回到上次位置。
   kbrUseEffect(() => {
@@ -813,7 +815,9 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     resumedRef.current = id;
     if (Number(initialPage) > 1) {
       const target = Math.max(1, Number(initialPage));
-      pendingScrollPageRef.current = target;
+      // 单页模式直接渲染目标页，不需要 scrollToPage；留下 pending 会在
+      // 后来切到连续滚动时把读者拽回这个旧页码。
+      if (scrollMode) pendingScrollPageRef.current = target;
       setPage(target);
       return undefined;
     }
@@ -826,7 +830,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         const total = pageCount || 0;
         if (total && saved > total) return;
         // 续读只在页码变的时候滚动；等 doc/pageCount ready 后由下面的 effect 落位。
-        pendingScrollPageRef.current = saved;
+        if (scrollMode) pendingScrollPageRef.current = saved;
         setPage(saved);
         notify(t('resumed') + saved + t('resumedEnd'));
       })
@@ -1560,7 +1564,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const handleKeyDown = (event) => {
     const target = event.target;
     const tag = String(target?.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
     const mod = event.ctrlKey || event.metaKey;
     if (mod && String(event.key).toLowerCase() === 'f') {
       event.preventDefault();
@@ -1613,13 +1617,19 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     const onKey = (event) => {
       const target = event.target;
       const tag = String(target?.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
       const root = rootRef.current;
       if (!root || !root.isConnected) return;
       if (root.contains(target)) return; // root 自己的 onKeyDown 已处理
       // 阅读器不可见（别的 tab 在前台）时不抢键盘。
       const rect = root.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
+      // 全局兜底只在「鼠标正停在阅读器上」时生效。否则用户在会话区点一下
+      // 后（activeElement 变成 body），方向键/翻页键会被 PDF 抢走并 preventDefault。
+      const pointer = lastPointerRef.current;
+      const pointerInRoot = Boolean(pointer) && typeof document.elementFromPoint === 'function'
+        && root.contains(document.elementFromPoint(pointer.x, pointer.y));
+      if (!pointerInRoot && !stageHoverRef.current) return;
       const handler = keyRef.current;
       if (typeof handler === 'function') handler(event);
     };

@@ -116,14 +116,26 @@ function createKbrFace(ctx, t) {
       const suffix = query.toString() ? '?' + query.toString() : '';
       return getJson(API_BASE + '/notes' + suffix);
     },
-    addNote: (payload) => post(API_BASE + '/notes', payload || {}),
-    updateNote: (id, patch) => requestJson(API_BASE + '/notes', { method: 'PATCH', body: Object.assign({ id }, patch || {}) }),
-    deleteNote: (id) => requestJson(API_BASE + '/notes?id=' + encodeURIComponent(id), { method: 'DELETE' }),
+    // 笔记/标注一变就广播：综述工作面的「摘录与笔记」是常驻面板，
+    // 不重挂也要能看到阅读器里刚写的东西。
+    addNote: (payload) => post(API_BASE + '/notes', payload || {}).then((res) => {
+      kbrBus.emit('notes-changed', { id: res?.id || payload?.id });
+      return res;
+    }),
+    updateNote: (id, patch) => requestJson(API_BASE + '/notes', { method: 'PATCH', body: Object.assign({ id }, patch || {}) })
+      .then((res) => { kbrBus.emit('notes-changed', { id }); return res; }),
+    deleteNote: (id) => requestJson(API_BASE + '/notes?id=' + encodeURIComponent(id), { method: 'DELETE' })
+      .then((res) => { kbrBus.emit('notes-changed', { id }); return res; }),
     // --- 标注（高亮） ---
     listAnnotations: (paperId) => getJson(API_BASE + '/annotations' + (paperId ? '?paperId=' + encodeURIComponent(paperId) : '')),
-    addAnnotation: (payload) => post(API_BASE + '/annotations', payload || {}),
-    updateAnnotation: (id, patch) => requestJson(API_BASE + '/annotations', { method: 'PATCH', body: Object.assign({ id }, patch || {}) }),
-    deleteAnnotation: (id) => requestJson(API_BASE + '/annotations?id=' + encodeURIComponent(id), { method: 'DELETE' }),
+    addAnnotation: (payload) => post(API_BASE + '/annotations', payload || {}).then((res) => {
+      kbrBus.emit('annotations-changed', { id: res?.id });
+      return res;
+    }),
+    updateAnnotation: (id, patch) => requestJson(API_BASE + '/annotations', { method: 'PATCH', body: Object.assign({ id }, patch || {}) })
+      .then((res) => { kbrBus.emit('annotations-changed', { id }); return res; }),
+    deleteAnnotation: (id) => requestJson(API_BASE + '/annotations?id=' + encodeURIComponent(id), { method: 'DELETE' })
+      .then((res) => { kbrBus.emit('annotations-changed', { id }); return res; }),
     writeback: (id, page, note, text) => getJson(`${API_BASE}/state`).then((state) =>
       post(`${API_BASE}/writeback`, {
         id, page, note, text,

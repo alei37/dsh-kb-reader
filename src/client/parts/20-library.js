@@ -194,6 +194,9 @@ function TodayCard({ t, paper, onOpen, onShuffle }) {
     title: paper.title,
     onClick: open,
     onKeyDown: (event) => {
+      // 行里还有「换一篇」按钮；焦点在按钮上时 Enter/Space 归按钮，
+      // 不能冒泡到行上把整篇打开。
+      if (event.target !== event.currentTarget) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         open();
@@ -233,6 +236,7 @@ function NavRow(props) {
     style: depth ? { paddingLeft: `${6 + depth * 11}px` } : undefined,
     onClick,
     onKeyDown: (event) => {
+      if (event.target !== event.currentTarget) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         onClick(event);
@@ -576,6 +580,9 @@ function LibraryRow(props) {
       title: readTo ? `${paper.title}\n${t('resumedHint')}` : paper.title,
       onClick: open,
       onKeyDown: (event) => {
+        // 行内星标/已读/收集/预览都是 <button>：键盘激活它们时事件会冒泡，
+        // 若这里再 preventDefault+open，按 Enter 会打开论文而不是按星标。
+        if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           open();

@@ -162,6 +162,15 @@ try {
     assert.equal(second.pngPath, first.pngPath, '缓存命中应返回同一个路径');
     assert.equal(second.bytes, first.bytes);
 
+    // ---- 不同宽度不能复用第一次的缩略图缓存 ----
+    {
+      const wide = await thumb.render({ id: SAMPLE_ID, source: samplePdf }, 1, { width: 192 });
+      assert.equal(wide.ok, true);
+      assert.notEqual(wide.pngPath, first.pngPath, '不同宽度必须使用独立缓存文件');
+      const widePng = pngSize(wide.pngPath);
+      assert.ok(widePng.width > width, `宽缩略图应比默认图更宽：${widePng.width} vs ${width}`);
+    }
+
     // ---- 超出实际页数：返回失败，而不是把末页当成功页 ----
     {
       const result = await thumb.render({ id: SAMPLE_ID, source: samplePdf }, 9999);

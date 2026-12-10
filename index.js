@@ -95,6 +95,8 @@ export function apply(ctx, config = {}) {
     searchIndex,
     getPapers: () => paperCache.get(),
     invalidatePapers: () => paperCache.invalidate(),
+    // 状态类写操作（已读/进度/钉译文）只改快照的三个字段，不重扫整库。
+    updatePaperState: (id) => paperCache.updateState(id),
   };
   const disposers = [];
 

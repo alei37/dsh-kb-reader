@@ -129,6 +129,8 @@ async function main() {
   const state = createState({ dataDir, logger: console });
   state.markRead(id);
   state.addTranslation(id, 2, { text: 'hi', result: '你好' });
+  state.addTranslation(id, 2, { text: 'hi', result: '你好' });
+  assert.equal(state.get().translations[id]['2'].length, 1, 'same pinned translation must be idempotent');
   assert.equal(state.get().read.includes(id), true);
   assert.equal(state.get().translations[id]['2'][0].result, '你好');
   state.unmarkRead(id);
@@ -141,6 +143,20 @@ async function main() {
     'state flush must not leave temp files behind',
   );
   assert.equal(JSON.parse(fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8')).read.length, 0);
+
+  // 坏 state.json 必须先备份再降级，否则下一次 flush 会把用户笔记/标注覆盖掉。
+  {
+    const corruptDir = path.join(tmp, 'corrupt-state');
+    fs.mkdirSync(corruptDir, { recursive: true });
+    fs.writeFileSync(path.join(corruptDir, 'state.json'), '{"read":[', 'utf8');
+    const recovered = createState({ dataDir: corruptDir, logger: null });
+    assert.deepEqual(recovered.get().read, []);
+    assert.equal(
+      fs.readdirSync(corruptDir).some((name) => name.startsWith('state.json.corrupt-')),
+      true,
+      'corrupt state must leave a backup before being overwritten',
+    );
+  }
 
   const lru = createLruCache(2);
   lru.set('a', 1);
@@ -170,6 +186,7 @@ async function main() {
     searchIndex,
     getPapers: () => paperCache.get(),
     invalidatePapers: () => paperCache.invalidate(),
+    updatePaperState: (paperId) => paperCache.updateState(paperId),
   };
   const dispose = registerRoutes({ webServer, service, logger: console });
   assert.equal(webServer.routes.length, 1);
@@ -260,6 +277,11 @@ async function main() {
 
   res = await call(webServer.routes[0], 'POST', `${base}/state`, { op: 'markRead', id });
   assert.equal(res.json.ok, true);
+  assert.equal(
+    paperCache.peek()?.papers.find((paper) => paper.id === id)?.read,
+    true,
+    'markRead must patch the live snapshot instead of throwing it away',
+  );
 
   res = await call(webServer.routes[0], 'POST', `${base}/writeback`, {
     id, page: 2, note: '结论需要核对', text: 'second page text', expectedMtime: noteMtime,
@@ -280,6 +302,19 @@ async function main() {
   });
   assert.equal(res.json.ok, false);
   assert.equal(res.json.error.code, 'note_changed');
+
+  res = await call(webServer.routes[0], 'POST', `${base}/writeback`, {
+    id, page: 2, note: 'x'.repeat(4001), text: 'x', expectedMtime: fs.statSync(
+      path.join(kbPath, 'topic', 'notes', `${id}.md`),
+    ).mtimeMs,
+  });
+  assert.equal(res.json.ok, false);
+  assert.equal(res.json.error.code, 'invalid_request', 'writeback note must be length-capped');
+
+  // 畸形 percent 编码不能把 URIError 抛出处理器，必须是一个普通 400。
+  res = await call(webServer.routes[0], 'GET', `${base}/papers/%E0%A4%A`);
+  assert.equal(res.statusCode, 400);
+  assert.equal(res.json.error.code, 'invalid_request');
 
   // -- 论文快照：TTL 内复用同一个对象；invalidate 之后立刻重建 ----------------
   {
@@ -385,6 +420,19 @@ async function main() {
   assert.equal(legacyFound.hits.length, 1);
   assert.equal(legacyFound.hits[0].id, 'legacy-format-paper');
   assert.equal(legacyFound.hits[0].page, 3, 'old `===== PAGE N =====` text must keep its page number');
+
+  // 原地重写已有 txt 不改父目录 mtime：只按目录签名会让索引静默陈旧。
+  {
+    const textDir = path.join(kbPath, '_raw', 'text');
+    const legacyFile = path.join(textDir, 'legacy-format-paper.txt');
+    const dirMtime = fs.statSync(textDir).mtimeMs;
+    fs.appendFileSync(legacyFile, '===== PAGE 4 =====\nrefreshneedle only on page four\n', 'utf8');
+    assert.equal(fs.statSync(textDir).mtimeMs, dirMtime, 'fixture must reproduce unchanged-directory-mtime case');
+    const refreshed = index.search('refreshneedle');
+    assert.equal(refreshed.hits.length, 1);
+    assert.equal(refreshed.hits[0].id, 'legacy-format-paper');
+    assert.equal(refreshed.hits[0].page, 4, 'rewriting an existing txt must invalidate the search index');
+  }
 
   // -- review HTTP -----------------------------------------------------------
   const row = webServer.routes[0];
@@ -714,14 +762,16 @@ async function main() {
     assert.deepEqual([...toolDefs.keys()].sort(),
       ['kb_paper_list', 'kb_paper_search', 'kb_paper_text']);
 
-    const list = await toolDefs.get('kb_paper_list').run({ query: 'test' });
+    const list = await toolDefs.get('kb_paper_list').run({ query: 'test', limit: -5 });
     assert.equal(list.total, 1);
+    assert.equal(list.papers.length, 1, 'negative limit must be clamped, not slice(0, -N)');
     assert.equal(getPapersCalls, 1, 'kb_paper_list must use the shared paper cache');
 
     const text = await toolDefs.get('kb_paper_text').run({ id, pages: '2' });
     assert.equal(text.pages.length, 1);
     assert.equal(text.pages[0].page, 2);
     assert.equal(getPapersCalls, 2, 'kb_paper_text must use the shared paper cache');
+    assert.equal((await toolDefs.get('kb_paper_text').run({ id, pages: 'nonsense' })).error !== undefined, true);
 
     const hit = await toolDefs.get('kb_paper_search').run({ query: 'second page', limit: 5 });
     assert.equal(searchCalls, 1, 'kb_paper_search must use the shared search index');

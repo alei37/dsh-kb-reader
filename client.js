@@ -2156,7 +2156,11 @@ function envelopeData(body) {
   if (body.ok === false) {
     const error = body.error;
     const message = typeof error === 'string' ? error : error?.message;
-    throw new Error(message || '请求失败');
+    const err = new Error(message || '请求失败');
+    // 保留 Host 的错误码（not_found / import_running / ai_unavailable…），
+    // 调用方靠它分支；以前只有 postJson 带 code，GET 错误全成了裸 Error。
+    if (error && typeof error === 'object') err.code = error.code;
+    throw err;
   }
   return body.data;
 }
@@ -2164,9 +2168,15 @@ function envelopeData(body) {
 async function getJson(url) {
   const response = await fetch(url, { cache: 'no-store' });
   const body = await response.json().catch(() => undefined);
-  const data = envelopeData(body);
-  if (!response.ok) throw new Error(body?.error?.message || `HTTP ${response.status}`);
-  return data;
+  // 先判状态码再解信封：非 2xx 的 {ok:false,error} 不能走 envelopeData 的
+  // 通用异常路径，否则错误码会丢，UI 也没法按 not_found 等分支。
+  if (!response.ok) {
+    const error = body?.error;
+    const err = new Error((typeof error === 'string' ? error : error?.message) || `HTTP ${response.status}`);
+    if (error && typeof error === 'object') err.code = error.code;
+    throw err;
+  }
+  return envelopeData(body);
 }
 
 async function postJson(url, payload) {
@@ -2187,6 +2197,16 @@ async function postJson(url, payload) {
 // PATCH / DELETE 也要走同一个信封解析，所以从 postJson 里把请求体抽出来。
 // 写方法一律带 JSON content-type：Host 侧的 CSRF 闸门要求写接口必须是
 // application/json，DELETE 虽然没 body 也一样要带，否则直接 415。
+/** 复制文本：统一返回 Promise，调用方必须 await/catch（writeText 是异步的）。 */
+async function copyToClipboard(text) {
+  const value = String(text == null ? '' : text);
+  if (typeof navigator === 'undefined' || !navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+    throw new Error('clipboard unavailable');
+  }
+  await navigator.clipboard.writeText(value);
+  return true;
+}
+
 async function requestJson(url, options) {
   const opts = options || {};
   const method = opts.method || 'GET';
@@ -2622,6 +2642,9 @@ function TodayCard({ t, paper, onOpen, onShuffle }) {
     title: paper.title,
     onClick: open,
     onKeyDown: (event) => {
+      // 行里还有「换一篇」按钮；焦点在按钮上时 Enter/Space 归按钮，
+      // 不能冒泡到行上把整篇打开。
+      if (event.target !== event.currentTarget) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         open();
@@ -2661,6 +2684,7 @@ function NavRow(props) {
     style: depth ? { paddingLeft: `${6 + depth * 11}px` } : undefined,
     onClick,
     onKeyDown: (event) => {
+      if (event.target !== event.currentTarget) return;
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         onClick(event);
@@ -3004,6 +3028,9 @@ function LibraryRow(props) {
       title: readTo ? `${paper.title}\n${t('resumedHint')}` : paper.title,
       onClick: open,
       onKeyDown: (event) => {
+        // 行内星标/已读/收集/预览都是 <button>：键盘激活它们时事件会冒泡，
+        // 若这里再 preventDefault+open，按 Enter 会打开论文而不是按星标。
+        if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           open();
@@ -4198,7 +4225,10 @@ function RvSearch({ t, face, onOpen, onPick, picked }) {
           tabIndex: 0,
           title: hit.title,
           onClick: () => onOpen(hit.id, hit.page),
-          onKeyDown: (event) => { if (event.key === 'Enter') onOpen(hit.id, hit.page); },
+          onKeyDown: (event) => {
+            if (event.target !== event.currentTarget) return; // 行内「选入」按钮优先
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(hit.id, hit.page); }
+          },
         },
           h('div', { className: 'kbr-rv-hit-top' },
             h('span', { className: 'kbr-rv-hit-page' }, 'p' + hit.page),
@@ -4259,10 +4289,14 @@ function RvMatrix({ t, face, columns, onColumns, picked, onPick, onOpen }) {
     Promise.resolve()
       // 导出要全量：不传 limit 就是不截断，否则只会导出当前这一页。
       .then(() => face.reviewMatrix({ columns, format: nextFormat, ids }))
-      .then((data) => {
+      .then(async (data) => {
         const text = String((data && data.text) || '');
-        try { navigator.clipboard?.writeText(text); } catch { /* 剪贴板被拒：仍然展示 */ }
-        setExported(nextFormat);
+        try {
+          await copyToClipboard(text);
+          setExported(nextFormat);
+        } catch {
+          setError(t('rvCopyFail'));
+        }
       })
       .catch((err) => setError(err.message || t('loadError')))
       .finally(() => setBusy(false));
@@ -4477,6 +4511,12 @@ function RvNotes({ t, face, onOpen }) {
   }, [face, t]);
 
   kbrUseEffect(() => { load(); }, [load]);
+
+  // 阅读器/清单里的写操作会广播；面板常驻（WorkspacePanel 不卸载），
+  // 没有这条订阅就要等切走再切回来才能看到新标注/笔记。
+  kbrUseEffect(() => kbrBus.on((kind) => {
+    if (kind === 'notes-changed' || kind === 'annotations-changed') load();
+  }), [load]);
 
   const remove = (id) => {
     Promise.resolve()
@@ -5442,7 +5482,11 @@ function TranslationDrawer({ t, open, onToggle, items, current, onPin, onClearCu
               h(KbrIconButton, { icon: 'close', label: t('closeDrawer'), onClick: onClearCurrent })),
             h('div', { className: 'kbr-result-text' }, current.text),
             h('div', { className: 'kbr-result-actions' },
-              h(KbrButton, { size: 'sm', icon: 'copy', onClick: () => navigator.clipboard?.writeText(current.text) }, t('copy')),
+              h(KbrButton, {
+                size: 'sm',
+                icon: 'copy',
+                onClick: () => { copyToClipboard(current.text).catch(() => { /* 无权限时静默失败 */ }); },
+              }, t('copy')),
               current.pin
                 ? h(KbrButton, { size: 'sm', variant: 'primary', icon: 'plus', onClick: () => onPin(current) }, t('addTranslation'))
                 : null))
@@ -8323,7 +8367,9 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
       alive = false;
       if (typeof release === 'function') release();
     };
-  }, [id, detail]);
+  // 只依赖 id 和 hasPdf：detail 的 read 字段会随「标记已读」被换成新对象，
+  // 如果这里盯 detail 本身，每次已读切换都会释放并重开 PDF，滚动位置被重置。
+  }, [id, detail?.paper?.hasPdf]);
 
   // 续读：首次进入没有显式页码时回到上次位置。
   kbrUseEffect(() => {
@@ -8332,7 +8378,9 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     resumedRef.current = id;
     if (Number(initialPage) > 1) {
       const target = Math.max(1, Number(initialPage));
-      pendingScrollPageRef.current = target;
+      // 单页模式直接渲染目标页，不需要 scrollToPage；留下 pending 会在
+      // 后来切到连续滚动时把读者拽回这个旧页码。
+      if (scrollMode) pendingScrollPageRef.current = target;
       setPage(target);
       return undefined;
     }
@@ -8345,7 +8393,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
         const total = pageCount || 0;
         if (total && saved > total) return;
         // 续读只在页码变的时候滚动；等 doc/pageCount ready 后由下面的 effect 落位。
-        pendingScrollPageRef.current = saved;
+        if (scrollMode) pendingScrollPageRef.current = saved;
         setPage(saved);
         notify(t('resumed') + saved + t('resumedEnd'));
       })
@@ -9079,7 +9127,7 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
   const handleKeyDown = (event) => {
     const target = event.target;
     const tag = String(target?.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
     const mod = event.ctrlKey || event.metaKey;
     if (mod && String(event.key).toLowerCase() === 'f') {
       event.preventDefault();
@@ -9132,13 +9180,19 @@ function PdfReaderPanel({ t, id, initialPage, face, title }) {
     const onKey = (event) => {
       const target = event.target;
       const tag = String(target?.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
       const root = rootRef.current;
       if (!root || !root.isConnected) return;
       if (root.contains(target)) return; // root 自己的 onKeyDown 已处理
       // 阅读器不可见（别的 tab 在前台）时不抢键盘。
       const rect = root.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
+      // 全局兜底只在「鼠标正停在阅读器上」时生效。否则用户在会话区点一下
+      // 后（activeElement 变成 body），方向键/翻页键会被 PDF 抢走并 preventDefault。
+      const pointer = lastPointerRef.current;
+      const pointerInRoot = Boolean(pointer) && typeof document.elementFromPoint === 'function'
+        && root.contains(document.elementFromPoint(pointer.x, pointer.y));
+      if (!pointerInRoot && !stageHoverRef.current) return;
       const handler = keyRef.current;
       if (typeof handler === 'function') handler(event);
     };
@@ -9795,14 +9849,26 @@ function createKbrFace(ctx, t) {
       const suffix = query.toString() ? '?' + query.toString() : '';
       return getJson(API_BASE + '/notes' + suffix);
     },
-    addNote: (payload) => post(API_BASE + '/notes', payload || {}),
-    updateNote: (id, patch) => requestJson(API_BASE + '/notes', { method: 'PATCH', body: Object.assign({ id }, patch || {}) }),
-    deleteNote: (id) => requestJson(API_BASE + '/notes?id=' + encodeURIComponent(id), { method: 'DELETE' }),
+    // 笔记/标注一变就广播：综述工作面的「摘录与笔记」是常驻面板，
+    // 不重挂也要能看到阅读器里刚写的东西。
+    addNote: (payload) => post(API_BASE + '/notes', payload || {}).then((res) => {
+      kbrBus.emit('notes-changed', { id: res?.id || payload?.id });
+      return res;
+    }),
+    updateNote: (id, patch) => requestJson(API_BASE + '/notes', { method: 'PATCH', body: Object.assign({ id }, patch || {}) })
+      .then((res) => { kbrBus.emit('notes-changed', { id }); return res; }),
+    deleteNote: (id) => requestJson(API_BASE + '/notes?id=' + encodeURIComponent(id), { method: 'DELETE' })
+      .then((res) => { kbrBus.emit('notes-changed', { id }); return res; }),
     // --- 标注（高亮） ---
     listAnnotations: (paperId) => getJson(API_BASE + '/annotations' + (paperId ? '?paperId=' + encodeURIComponent(paperId) : '')),
-    addAnnotation: (payload) => post(API_BASE + '/annotations', payload || {}),
-    updateAnnotation: (id, patch) => requestJson(API_BASE + '/annotations', { method: 'PATCH', body: Object.assign({ id }, patch || {}) }),
-    deleteAnnotation: (id) => requestJson(API_BASE + '/annotations?id=' + encodeURIComponent(id), { method: 'DELETE' }),
+    addAnnotation: (payload) => post(API_BASE + '/annotations', payload || {}).then((res) => {
+      kbrBus.emit('annotations-changed', { id: res?.id });
+      return res;
+    }),
+    updateAnnotation: (id, patch) => requestJson(API_BASE + '/annotations', { method: 'PATCH', body: Object.assign({ id }, patch || {}) })
+      .then((res) => { kbrBus.emit('annotations-changed', { id }); return res; }),
+    deleteAnnotation: (id) => requestJson(API_BASE + '/annotations?id=' + encodeURIComponent(id), { method: 'DELETE' })
+      .then((res) => { kbrBus.emit('annotations-changed', { id }); return res; }),
     writeback: (id, page, note, text) => getJson(`${API_BASE}/state`).then((state) =>
       post(`${API_BASE}/writeback`, {
         id, page, note, text,
