@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { PAGE_RE, isValidId, parseFrontmatter, parseTextPages } from '../lib/kb.js';
+import { PAGE_RE, isValidId, parseFrontmatter, parseTextPages, readPaperDetail, scanPapers } from '../lib/kb.js';
 import { createState } from '../lib/state.js';
 import { registerRoutes, parseWordBBox, parseByteRange, ROUTE_PREFIX } from '../lib/routes.js';
 import { registerTools } from '../lib/tools.js';
@@ -158,6 +158,23 @@ async function main() {
     );
   }
 
+  // 老 state 里的集合环必须被拆开，否则前端树没有根、整枝消失。
+  {
+    const cycleDir = path.join(tmp, 'cycle-state');
+    fs.mkdirSync(cycleDir, { recursive: true });
+    fs.writeFileSync(path.join(cycleDir, 'state.json'), JSON.stringify({
+      read: [],
+      collections: [
+        { id: 'a', name: 'A', parentId: 'b' },
+        { id: 'b', name: 'B', parentId: 'a' },
+      ],
+    }), 'utf8');
+    const cyclic = createState({ dataDir: cycleDir, logger: null });
+    const list = cyclic.listCollections();
+    assert.equal(list.length, 2);
+    assert.ok(list.some((item) => item.parentId === null), 'cyclic collection tree must be broken into a root');
+  }
+
   // 多进程共享 dataDir：另一个进程改过 state.json 后，本进程 flush 不能静默覆盖。
   {
     const sharedDir = path.join(tmp, 'shared-state');
@@ -305,6 +322,8 @@ async function main() {
 
   res = await call(webServer.routes[0], 'POST', `${base}/state`, { op: 'markRead', id });
   assert.equal(res.json.ok, true);
+  assert.deepEqual(res.json.data.read, [id], 'markRead should return only the read list');
+  assert.equal(res.json.data.guideCache, undefined, 'markRead must not echo the whole state');
   assert.equal(
     paperCache.peek()?.papers.find((paper) => paper.id === id)?.read,
     true,
@@ -368,6 +387,31 @@ async function main() {
   assert.deepEqual(multiline.fields.related, ['a', 'b', 'c']);
   const unterminated = parseFrontmatter('---\nrelated: [a, b\n---\n');
   assert.deepEqual(unterminated.fields.related, ['a', 'b']);
+  // 跨行 flow 数组的收尾行带 # 注释：真实笔记有这种写法，注释不能吃掉右括号。
+  const commentedClose = parseFrontmatter('---\nrelated: [a, b,\n          c]   # trailing comment\ntags: [x]\n---\n');
+  assert.deepEqual(commentedClose.fields.related, ['a', 'b', 'c']);
+
+  // notes 目录后面还有同级目录时，扫描不能提前 return（Zotero 迁移写在 zotero/notes）。
+  {
+    const scanRoot = path.join(tmp, 'scan-siblings');
+    fs.mkdirSync(path.join(scanRoot, 'notes'), { recursive: true });
+    fs.mkdirSync(path.join(scanRoot, 'zotero', 'notes'), { recursive: true });
+    fs.writeFileSync(path.join(scanRoot, 'notes', 'sib-a.md'), '---\nid: sib-a\ntitle: A\n---\nbody\n', 'utf8');
+    fs.writeFileSync(path.join(scanRoot, 'zotero', 'notes', 'sib-b.md'), '---\nid: sib-b\ntitle: B\n---\nbody\n', 'utf8');
+    const scan = scanPapers(scanRoot);
+    assert.deepEqual(scan.papers.map((paper) => paper.id).sort(), ['sib-a', 'sib-b'], 'sibling directory after notes must be scanned');
+  }
+
+  // 文献图是稀疏页码；页数取最大图页码，不是图数量。
+  {
+    const detailRoot = path.join(tmp, 'detail-sparse');
+    fs.mkdirSync(path.join(detailRoot, '_raw', 'figures', 'sparse'), { recursive: true });
+    for (const name of ['p1.png', 'p3.png', 'p10.png']) {
+      fs.writeFileSync(path.join(detailRoot, '_raw', 'figures', 'sparse', name), 'x', 'utf8');
+    }
+    const detail = readPaperDetail(detailRoot, 'sparse', { id: 'sparse', textPages: 0 });
+    assert.equal(detail.pageCount, 10, 'pageCount must use the largest figure page number');
+  }
 
   const fakePapers = [
     {
@@ -407,6 +451,13 @@ async function main() {
   ]);
   const bibKeys = [...dup.matchAll(/^@\w+\{([^,]+),/gm)].map((m) => m[1]);
   assert.equal(new Set(bibKeys).size, 2, 'bibtex keys must be unique');
+  // 大量同名同姓同年冲突时，后缀必须是合法 cite-key 字符（不能出现 { } | 等）。
+  const many = toBibtex(Array.from({ length: 30 }, (_, index) => ({
+    id: 'x' + index, title: 'Alpha beta', authors: ['Li, A.'], year: 2020, type: 'article',
+  })));
+  const manyKeys = [...many.matchAll(/^@\w+\{([^,]+),/gm)].map((m) => m[1]);
+  assert.equal(new Set(manyKeys).size, 30, '30 duplicate bibtex keys must all be unique');
+  assert.ok(manyKeys.every((key) => /^[A-Za-z0-9]+$/.test(key)), 'bibtex key suffix must stay alphanumeric');
 
   assert.equal(firstAuthorName(['Crampin, S.']), 'Crampin');
   assert.equal(bibKey({ authors: ['Crampin, S.'], year: 2010, title: 'Shear waves' }), 'crampin2010shear');

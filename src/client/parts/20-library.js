@@ -693,6 +693,10 @@ function ZoteroImportWizard(props) {
   const timer = kbrUseRef(null);
   const alive = kbrUseRef(true);
   const notified = kbrUseRef(false);
+  // 扫描请求可能连续发两次（改路径 + Enter）；用序号丢弃过期响应，
+  // 否则旧路径的扫描结果可能覆盖新路径、甚至让 Next 误以为已找到库。
+  const scanSeq = kbrUseRef(0);
+  const dialogRef = kbrUseRef(null);
 
   kbrUseEffect(() => () => {
     alive.current = false;
@@ -701,20 +705,22 @@ function ZoteroImportWizard(props) {
 
   const doScan = kbrUseCallback(async (input) => {
     if (!supported) return;
+    const seq = scanSeq.current + 1;
+    scanSeq.current = seq;
     setScanning(true);
     setScanError('');
     try {
       const data = await scanZotero({ zoteroDir: input || undefined });
-      if (!alive.current) return;
+      if (!alive.current || seq !== scanSeq.current) return;
       setScan(data);
       if (data?.zoteroDir) setPathValue((prev) => prev || data.zoteroDir);
       setSelected(new Set());
     } catch (error) {
-      if (!alive.current) return;
+      if (!alive.current || seq !== scanSeq.current) return;
       setScan(null);
       setScanError(error?.message || t('loadError'));
     } finally {
-      if (alive.current) setScanning(false);
+      if (alive.current && seq === scanSeq.current) setScanning(false);
     }
   }, [scanZotero, supported, t]);
 
@@ -757,7 +763,8 @@ function ZoteroImportWizard(props) {
     setJobError('');
     try {
       const data = await startZoteroImport({
-        zoteroDir: scan?.zoteroDir || pathValue || undefined,
+        // 以用户当前看到的路径为准；自动扫描拿到的路径只是默认值。
+        zoteroDir: String(pathValue || '').trim() || scan?.zoteroDir || undefined,
         options: {
           ...options,
           collectionKeys: Array.from(selected),
@@ -787,6 +794,51 @@ function ZoteroImportWizard(props) {
     // 正常迁移中不让关（避免误以为任务被取消）；轮询报错时允许退出。
     if (job?.status === 'running' && !jobError) return;
     if (typeof onClose === 'function') onClose();
+  };
+
+  // 无障碍：打开时把焦点移进对话框，关闭时还回去；Tab 在卡片内循环，
+  // Escape 走和关闭按钮相同的 close()（迁移中会被 close 自己拒绝）。
+  kbrUseEffect(() => {
+    const opener = typeof document === 'undefined' ? null : document.activeElement;
+    const node = dialogRef.current;
+    if (node) {
+      // 优先把焦点放到正文第一个控件（路径输入框），而不是右上角关闭按钮。
+      const first = node.querySelector('.kbr-wiz-body')
+        ?.querySelector('input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled])')
+        || node.querySelector('input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+      try { (first || node).focus(); } catch { /* ignore */ }
+    }
+    return () => {
+      try { if (opener && typeof opener.focus === 'function') opener.focus(); } catch { /* ignore */ }
+    };
+  }, []);
+
+  const onWizardKeyDown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const node = dialogRef.current;
+    if (!node) return;
+    const focusable = Array.from(node.querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+    )).filter((el) => el.offsetParent !== null);
+    if (focusable.length === 0) {
+      event.preventDefault();
+      try { node.focus(); } catch { /* ignore */ }
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || document.activeElement === node)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   };
 
   const toggleCollection = (key) => {
@@ -973,12 +1025,26 @@ function ZoteroImportWizard(props) {
       }, t('zoteroClose'))
       : null);
 
+  // 步骤切换时把焦点移进当前步骤，避免焦点留在上一步已移除的按钮上。
+  kbrUseEffect(() => {
+    const node = dialogRef.current;
+    if (!node) return;
+    const body = node.querySelector('.kbr-wiz-body');
+    const target = body?.querySelector('input:not([disabled]), button:not([disabled]), select:not([disabled]), textarea:not([disabled])');
+    if (target) {
+      try { target.focus(); } catch { /* ignore */ }
+    }
+  }, [step]);
+
   const stepLabels = ['zoteroStep1', 'zoteroStep2', 'zoteroStep3'];
   return h('div', {
     className: 'kbr-modal',
     role: 'dialog',
     'aria-modal': 'true',
+    ref: dialogRef,
+    tabIndex: -1,
     onMouseDown: (event) => { if (event.target === event.currentTarget) close(); },
+    onKeyDown: onWizardKeyDown,
   },
     h('div', { className: 'kbr-wiz-card' },
       h('div', { className: 'kbr-wiz-head' },
@@ -1104,6 +1170,7 @@ function LibraryPanel(props) {
         setShelf(Array.isArray(shelfData?.shelf) ? shelfData.shelf : []);
         setCollections(Array.isArray(collectionsData?.collections) ? collectionsData.collections : []);
         setItems(isRecord(collectionsData?.items) ? collectionsData.items : {});
+        assignIntentRef.current.clear();
       })
       .catch((err) => { setError(err.message || t('loadError')); setPapers((prev) => prev || []); })
       .finally(() => setLoading(false));
@@ -1312,20 +1379,23 @@ function LibraryPanel(props) {
   };
   const startCreateRoot = () => startCreate(nav.kind === 'collection' ? nav.id : null);
 
+  const createBusyRef = kbrUseRef(false);
   const commitCreate = () => {
-    if (!creating || typeof createCollection !== 'function') return;
+    if (createBusyRef.current || !creating || typeof createCollection !== 'function') return;
     const name = String(creating.value || '').trim();
     if (!name) { setCreating(null); return; }
+    createBusyRef.current = true;
     createCollection({ name, parentId: creating.parentId || undefined })
       .then((saved) => {
-        if (!saved || !saved.id) return;
+        if (!saved || !saved.id) { setCreating(null); return; }
         setCollections((prev) => prev.concat([saved]));
         if (saved.parentId) setClosedCollections((prev) => { const next = new Set(prev); next.delete(saved.parentId); return next; });
         if (creating.parentId) pickCollection(saved.parentId);
         setCreating(null);
         notify(t('collectionCreated'));
       })
-      .catch((err) => notify(err.message || t('loadError')));
+      .catch((err) => notify(err.message || t('loadError')))
+      .finally(() => { createBusyRef.current = false; });
   };
 
   const commitRename = () => {
@@ -1359,44 +1429,72 @@ function LibraryPanel(props) {
       .catch((err) => notify(err.message || t('loadError')));
   };
 
-  // —— 归类：勾选框走「全量替换」接口，一次点击就是最终归属。
-  const assignPaper = (paper, collectionIds) => {
+  // —— 归类：Host 接口是全量替换；本地先把「意图」记下来，再按论文串行提交。
+  // 快速连点两个勾选框时，两次请求若并发，后完成的响应可能用旧数组覆盖另一个；
+  // 串行链保证服务端最终状态 = 用户最后一次看到的状态。
+  const assignIntentRef = kbrUseRef(new Map());
+  const assignChainRef = kbrUseRef(new Map());
+
+  const applyPaperCollections = (prev, paperId, collectionIds) => {
+    const next = { ...prev };
+    for (const key of Object.keys(next)) {
+      if (!Array.isArray(next[key])) continue;
+      next[key] = next[key].filter((id) => id !== paperId);
+      if (next[key].length === 0) delete next[key];
+    }
+    for (const id of collectionIds) next[id] = (next[id] || []).concat([paperId]);
+    return next;
+  };
+
+  const queueAssign = (paper, collectionIds) => {
     if (typeof assignCollections !== 'function') return;
-    assignCollections(paper.id, collectionIds)
-      .then((result) => {
-        const ids = Array.isArray(result?.collectionIds) ? result.collectionIds : collectionIds;
-        setItems((prev) => {
-          const next = { ...prev };
-          for (const key of Object.keys(next)) {
-            if (!Array.isArray(next[key])) continue;
-            next[key] = next[key].filter((paperId) => paperId !== paper.id);
-            if (next[key].length === 0) delete next[key];
-          }
-          for (const id of ids) next[id] = (next[id] || []).concat([paper.id]);
-          return next;
-        });
-        notify(t('assignedToast'));
-      })
-      .catch((err) => notify(err.message || t('loadError')));
+    const paperId = paper.id;
+    const ids = Array.from(new Set(collectionIds));
+    assignIntentRef.current.set(paperId, ids);
+    setItems((prev) => applyPaperCollections(prev, paperId, ids));
+    const previous = assignChainRef.current.get(paperId) || Promise.resolve();
+    const job = previous.catch(() => {}).then(() => assignCollections(paperId, ids)).then((result) => {
+      const savedIds = Array.isArray(result?.collectionIds) ? result.collectionIds : ids;
+      assignIntentRef.current.set(paperId, savedIds);
+      setItems((prev) => applyPaperCollections(prev, paperId, savedIds));
+      notify(t('assignedToast'));
+    }).catch((err) => {
+      notify(err.message || t('loadError'));
+      // 失败后以服务端为准，避免乐观更新留下与实际不一致的勾选。
+      if (assignChainRef.current.get(paperId) === job) refresh();
+    });
+    assignChainRef.current.set(paperId, job);
+    job.finally(() => {
+      if (assignChainRef.current.get(paperId) === job) {
+        assignChainRef.current.delete(paperId);
+        assignIntentRef.current.delete(paperId);
+      }
+    });
   };
 
   const toggleAssign = (paper, collectionId) => {
-    const current = collectionsByPaper.get(paper.id) || [];
+    const current = assignIntentRef.current.get(paper.id) || collectionsByPaper.get(paper.id) || [];
     const next = current.includes(collectionId)
       ? current.filter((id) => id !== collectionId)
       : current.concat([collectionId]);
-    assignPaper(paper, next);
+    queueAssign(paper, next);
   };
 
+  const assignCreateRef = kbrUseRef(new Set());
   const createInAssign = (paper, name) => {
     if (typeof createCollection !== 'function') return;
-    createCollection({ name })
+    const value = String(name || '').trim();
+    if (!value || assignCreateRef.current.has(paper.id)) return;
+    assignCreateRef.current.add(paper.id);
+    createCollection({ name: value })
       .then((saved) => {
         if (!saved || !saved.id) return;
         setCollections((prev) => prev.concat([saved]));
-        assignPaper(paper, (collectionsByPaper.get(paper.id) || []).concat([saved.id]));
+        const latest = assignIntentRef.current.get(paper.id) || collectionsByPaper.get(paper.id) || [];
+        queueAssign(paper, latest.includes(saved.id) ? latest : latest.concat([saved.id]));
       })
-      .catch((err) => notify(err.message || t('loadError')));
+      .catch((err) => notify(err.message || t('loadError')))
+      .finally(() => { assignCreateRef.current.delete(paper.id); });
   };
 
   const collectionTreeProps = {

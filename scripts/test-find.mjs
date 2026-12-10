@@ -22,6 +22,15 @@ assert.equal(cn.hits[0].count, 1, '第 1 页出现 1 次');
 assert.equal(cn.hits[1].count, 2, '第 2 页出现 2 次');
 assert.ok(cn.hits[0].snippet.includes('各向异性'), '片段里要含命中词');
 
+// —— 非 ASCII 词按子串，不要求整词边界 ——
+// 中文紧挨数字/英文字母时也必须命中；只有 ASCII 词才走整词。
+const mixedPages = [
+  { page: 1, text: '3各向异性介质' },
+  { page: 2, text: '关于各向异性的研究' },
+];
+const mixed = findInPaper(mixedPages, '各向异性');
+assert.equal(mixed.total, 2, 'CJK terms must match as substrings even next to ASCII letters/digits');
+
 // —— 英文整词命中 ——
 // shear 不该命中 shearwave：否则英文检索会被词根噪声淹没。
 const shearPages = [

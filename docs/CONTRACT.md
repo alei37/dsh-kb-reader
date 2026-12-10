@@ -70,7 +70,7 @@
 | PATCH | `/notes` | body `{id,text?,tags?}` → 更新后的单条；不存在 404 `not_found`。只允许改 `text` 与 `tags`——引文与页码是锚，改了笔记就指向不到原文了 |
 | DELETE | `/notes?id=` | → `{id,deleted:true}`；不存在 404 |
 | GET | `/state` | `{read:string[],guideCache:{},translations:{},highlights:[],progress:{[id]:{page,at}},notes:[...],shelf:[{paperId,label,addedAt}],collections:[...],collectionItems:{[collectionId]:string[]},paperMtimes:{[id]:mtimeMs}}`。可选 `?scope=progress\|paperMtimes\|translations&paperId=` 只取一个子集（客户端查进度/写回时间戳/单篇译文时用，避免拖整份 state；不带 scope 兼容旧客户端） |
-| POST | `/state` | body `{op, ...}`：`markRead`/`unmarkRead` `{id}`；`addTranslation` `{id,page,item:{text,result,at?}}`；`addHighlight` `{id,page,item:{text,bbox,at?}}`；`clearGuide` `{id}`；`setPage` `{id,page}` → `{id,page,at}`（页码必须是 ≥1 的整数，否则 400 `invalid_page`） |
+| POST | `/state` | body `{op, ...}`：`markRead`/`unmarkRead` `{id}` → `{read:[...]}`（只回已读数组，不回整份 state）；`addTranslation` `{id,page,item:{text,result,at?}}`；`addHighlight` `{id,page,item:{text,bbox,at?}}`；`clearGuide` `{id}`；`setPage` `{id,page}` → `{id,page,at}`（页码必须是 ≥1 的整数，否则 400 `invalid_page`） |
 | POST | `/writeback` | body `{id,page,text,note,expectedMtime}` → `{mtime,snippet}`；`note` 最多 4000 字符（超长 400 `invalid_request`）；重读笔记文件，`mtimeMs` 与 expectedMtime 不符则 409 `note_changed`（不覆盖）；仅追加 `## AI 助读摘录` 小节（无该小节则创建），每条格式 `- [pN] {note}（原文：{text 截 80 字}）`；含数字时在响应里带 `verifyHint:true` 提示回渲染页核对；**不改 frontmatter、不改核对表** |
 
 错误码：`invalid_request`(400)、`not_found`(404)、`note_changed`(409)、`limit_exceeded`(413)、`ai_unavailable`(503)、`ai_failed`(502)、`internal`(500)。

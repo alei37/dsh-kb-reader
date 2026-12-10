@@ -15,7 +15,10 @@ function RvNotes({ t, face, onOpen }) {
   const [editing, setEditing] = kbrUseState('');
   const [draft, setDraft] = kbrUseState('');
 
+  const loadSeqRef = kbrUseRef(0);
   const load = kbrUseCallback(() => {
+    const seq = loadSeqRef.current + 1;
+    loadSeqRef.current = seq;
     setBusy(true);
     setError('');
     return Promise.resolve()
@@ -24,11 +27,12 @@ function RvNotes({ t, face, onOpen }) {
         typeof face.listAnnotations === 'function' ? face.listAnnotations() : Promise.resolve({ annotations: [] }),
       ]))
       .then(([noteData, annotData]) => {
+        if (seq !== loadSeqRef.current) return;
         setNotes(Array.isArray(noteData?.notes) ? noteData.notes : []);
         setAnnotations(Array.isArray(annotData?.annotations) ? annotData.annotations : []);
       })
-      .catch((err) => setError(err.message || t('loadError')))
-      .finally(() => setBusy(false));
+      .catch((err) => { if (seq === loadSeqRef.current) setError(err.message || t('loadError')); })
+      .finally(() => { if (seq === loadSeqRef.current) setBusy(false); });
   }, [face, t]);
 
   kbrUseEffect(() => { load(); }, [load]);
@@ -70,7 +74,8 @@ function RvNotes({ t, face, onOpen }) {
     ...(mode === 'notes' ? [] : shownAnnots.map((item) => ({ kind: 'annot', item }))),
     ...(mode === 'annots' ? [] : shown.map((item) => ({ kind: 'note', item }))),
   ].sort((a, b) => ((b.item.at || 0) - (a.item.at || 0)));
-  const total = shown.length + shownAnnots.length;
+  // 数字必须跟着当前筛选后的时间线走：选「笔记」时不能再把隐藏的标注算进去。
+  const total = timeline.length;
 
   const renderNote = (note) => {
     const onEdit = editing === note.id;

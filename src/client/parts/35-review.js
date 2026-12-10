@@ -126,33 +126,45 @@ function RvMatrix({ t, face, columns, onColumns, picked, onPick, onOpen }) {
   const [error, setError] = kbrUseState('');
   const [format, setFormat] = kbrUseState('markdown');
   const [exported, setExported] = kbrUseState('');
+  // columns 切换/续页可能并发；旧响应不能覆盖新表（否则列和行对不上）。
+  const matrixSeqRef = kbrUseRef(0);
 
   const load = kbrUseCallback(() => {
+    const seq = matrixSeqRef.current + 1;
+    matrixSeqRef.current = seq;
     setBusy(true);
     setError('');
     return Promise.resolve()
       .then(() => face.reviewMatrix({ columns, limit: RV_PAGE }))
-      .then((data) => setMatrix(data || { rows: [], columns: columns, total: 0 }))
-      .catch((err) => { setError(err.message || t('loadError')); })
-      .finally(() => setBusy(false));
+      .then((data) => {
+        if (seq !== matrixSeqRef.current) return;
+        setMatrix(data || { rows: [], columns: columns, total: 0 });
+      })
+      .catch((err) => { if (seq === matrixSeqRef.current) setError(err.message || t('loadError')); })
+      .finally(() => { if (seq === matrixSeqRef.current) setBusy(false); });
   }, [face, columns, t]);
 
   kbrUseEffect(() => { load(); }, [load]);
 
   // 续页：把已有行接在后面，而不是整表重拉。
   const more = () => {
+    const seq = matrixSeqRef.current + 1;
+    matrixSeqRef.current = seq;
     const rows = (matrix && matrix.rows) || [];
     setBusy(true);
     setError('');
     Promise.resolve()
       .then(() => face.reviewMatrix({ columns, limit: RV_PAGE, offset: rows.length }))
-      .then((data) => setMatrix({
-        columns: (data && data.columns) || columns,
-        total: (data && data.total) || rows.length,
-        rows: rows.concat((data && data.rows) || []),
-      }))
-      .catch((err) => setError(err.message || t('loadError')))
-      .finally(() => setBusy(false));
+      .then((data) => {
+        if (seq !== matrixSeqRef.current) return;
+        setMatrix({
+          columns: (data && data.columns) || columns,
+          total: (data && data.total) || rows.length,
+          rows: rows.concat((data && data.rows) || []),
+        });
+      })
+      .catch((err) => { if (seq === matrixSeqRef.current) setError(err.message || t('loadError')); })
+      .finally(() => { if (seq === matrixSeqRef.current) setBusy(false); });
   };
 
   const doExport = (nextFormat) => {
